@@ -1,0 +1,45 @@
+ Read notes.txt and tell me the code word in one short sentence.
+ The user wants me to read notes.txt and tell them the codeword in a short single sentence.
+ ✓ Read notes.txt
+ Simple: the code word is BLUE HERON 47. A short single sentence.
+ The code word is BLUE HERON 47.
+ ⏱️ 13.6s · 13K tok · <$0.01 this turn
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                            │
+│ 📦 timp                                                                                                    │
+│                                                                                                            │
+│ The last TIMP answer came from a verified machine                                                          │
+│   Machine  https://c9435e03ef71f2c801853297ace62ba35be5dd83-8788s.dstack-pha1-use1.phala.network           │
+│   Checked  26 s ago on this computer: Intel TDX signature, exact software, NVIDIA GPU report               │
+│   Tied to  TLS key 0xf90b191e29fd6b686a... Only that machine could read the prompt                         │
+│   Model    Jaython/Qwen4-35B-A3B-FP8-Uncensored                                                            │
+│   Paid     0.000306 USDC                                                                                   │
+│   Receipt  job 0x424b90c287944c468fc36ec880de6c30dd305fc44f64b6ef65949e349ae0a281                          │
+│                                                                                                            │
+│ Everything that was checked: /timp proof --json                                                            │
+│                                                                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                            │
+│ 📦 timp                                                                                                    │
+│                                                                                                            │
+│ The limit is now 0.01 USD in 24 hours, from your next message on.                                          │
+│                                                                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Say hi.
+ Error: This would go over your TIMP limit: 0.22 of 0.01 USD used in 24 hours. Raise it with `/timp limit
+   1`.
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                            │
+│ 📦 timp                                                                                                    │
+│                                                                                                            │
+│ The limit is now 1 USD in 24 hours, from your next message on.                                             │
+│                                                                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ Say hi.
+ The user is saying "Say hi." twice. A simple greeting. I'll reply briefly.
+ Hi! 👋
+ ⏱️ 9.8s · 892 tok · <$0.01 this turn
+                                                                        📄 NOTE: Read code word from notes.txt
+ π > ◒ Qwen4 35B (TIMP, private) > 🗑️ …aude-501/s/313712702086/scratchpad/work > $0.01 ▶──9%─────────╎┃──131K─
+╰─ What's the weather like today?

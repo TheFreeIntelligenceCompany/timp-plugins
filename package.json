@@ -1,0 +1,16 @@
+{
+  "name": "timp-plugins",
+  "version": "0.1.0",
+  "description": "Private inference for Hermes, Pi, OMP, OpenClaw and DeepSeek Harness: a model whose operator cannot read your chat.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:TheFreeIntelligenceCompany/timp-plugins",
+  "keywords": ["pi-package", "omp-plugin", "openclaw-plugin", "dsh-plugin", "private-inference", "tee"],
+  "main": "./dsh/index.js",
+  "exports": { ".": "./dsh/index.js", "./package.json": "./package.json" },
+  "files": ["dsh", "omp", "openclaw", "pi", "shared", "skills", "openclaw.plugin.json"],
+  "pi": { "extensions": ["./pi/index.ts"], "skills": ["./skills"] },
+  "omp": { "extensions": ["./omp/index.ts"] },
+  "openclaw": { "extensions": ["./openclaw/index.js"], "providers": ["timp"], "compat": { "pluginApi": ">=2026.9.0" } },
+  "dsh": { "bundle": { "patch": "./dsh/cordis.patch.yml" } }
+}

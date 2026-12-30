@@ -1,0 +1,63 @@
+---
+name: timp-private-inference
+user-invocable: false
+description: Set up, use, check or fix TIMP private inference (the `timp` model provider). Use when the user asks whether their chat is private, how to pay for or fund TIMP, what a TIMP error means, or how to switch to a private model.
+---
+
+# TIMP private inference
+
+TIMP sends the chat to a GPU machine whose operator cannot read it. Before a prompt leaves, this computer checks the machine's Intel TDX and NVIDIA reports. Each answer is paid in USDC on Base from the user's own wallet.
+
+## Commands
+
+The user types these in the chat. In Hermes and OpenClaw they also work in a terminal: `hermes timp setup`, `openclaw timp setup`.
+
+| Command | What it does |
+|---|---|
+| `/timp` | Is it ready, balance, next step |
+| `/timp setup` | Installs the verifier, makes or finds the wallet. Safe to run again |
+| `/timp verify` | Checks every machine. Free |
+| `/timp proof` | Which machine answered last, what was checked, what it cost |
+| `/timp limit 5` | Most USD to spend in 24 hours. The default is 1 |
+| `/timp withdraw 0x...` | Shows a preview. `--confirm` sends the money |
+
+Start with `/timp`. Its last line is the next step.
+
+## First use
+
+1. The user runs `/timp setup`.
+2. The user sends 1 to 5 USDC and about 0.0005 ETH, both on Base, to the address it shows.
+3. The user selects the model `Jaython/Qwen4-35B-A3B-FP8-Uncensored` from the provider `timp`, with `/model`.
+4. After the first answer, `/timp proof` shows the evidence.
+
+The first answer can take a minute, because a deposit is made and the machine is checked. Later answers start faster.
+
+## What is private
+
+- Private: the prompts, files and answers that go to the `timp` model. The operator of the machine cannot read them.
+- Public: payments. Amounts and times are visible on Base.
+- Not covered: what a tool sends elsewhere, such as a web search. A messaging app that carries the chat. A fallback model, or a separate small model for titles and summaries, if the user configured one. TIMP must be the default model, not only the model of this chat, so that these side tasks use it too.
+- If the user switches from TIMP to another model in the same chat, that model gets the earlier messages. Start a new chat instead.
+
+You see what the user types. If you are not the `timp` model, tell the user to switch before they share something private.
+
+## Problems
+
+| Message | What to do |
+|---|---|
+| TIMP is not set up | `/timp setup` |
+| too little USDC | Send USDC on Base to the address in `/timp` |
+| no ETH | Send about 0.0005 ETH on Base to the same address |
+| over your TIMP limit | `/timp limit` with a higher number. More USDC does not help |
+| provider busy | Wait a minute and try again |
+| no provider, or a check failed | `/timp verify`. The prompt was not sent |
+| the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |
+| images do not work | TIMP takes text only |
+
+A deposit holds at most the limit. The unused part returns by itself after about 2 hours, the next time TIMP runs.
+
+## Rules for you
+
+- Let the user run `setup`, `limit` and `withdraw`. They change the wallet, so do not run them yourself. In a terminal you may run `hermes timp` or `openclaw timp`, with nothing after it, `verify` or `proof`.
+- Never open a key file under `~/.timp` or `~/.typo`.
+- Do not say that an answer was private unless `/timp proof` shows a verified machine.

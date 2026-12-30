@@ -1,0 +1,48 @@
+Read notes.txt and tell me the code word in one short sentence.
+09:19
+Completed
+Completed in 14s
+
+The code word is BLUE HERON 47.
+
+Usage 21.3K tok
+09:20
+timp
+The last TIMP answer came from a verified machine Machine https://c9435e03ef71f2c801853297ace62ba35be5dd83-8788s.dstack-pha1-use1.phala.network Checked 18 s ago on this computer: Intel TDX signature, exact software, NVIDIA GPU report Tied to TLS key 0xf90b191e29fd6b686a... Only that machine could read the prompt Model Jaython/Qwen4-35B-A3B-FP8-Uncensored Paid 0.000912 USDC Receipt job 0xee549910594f5cb97c4cb9fee02e09761fe5ae75c508bb43166b7da3e6208979 Everything that was checked: /timp proof --json
+The last TIMP answer came from a verified machine
+  Machine  https://c9435e03ef71f2c801853297ace62ba35be5dd83-8788s.dstack-pha1-use1.phala.network
+  Checked  18 s ago on this computer: Intel TDX signature, exact software, NVIDIA GPU report
+  Tied to  TLS key 0xf90b191e29fd6b686a... Only that machine could read the prompt
+  Model    Jaython/Qwen4-35B-A3B-FP8-Uncensored
+  Paid     0.000912 USDC
+  Receipt  job 0xee549910594f5cb97c4cb9fee02e09761fe5ae75c508bb43166b7da3e6208979
+
+Everything that was checked: /timp proof --json
+timp
+The limit is now 0.01 USD in 24 hours, from your next message on.
+Say hi.
+09:20
+Failed
+Failed
+Retried model request (1/5) · 1s
+Retried model request (1/5)
+1s
+This turn failedThis would go over your TIMP limit: 0.23 of 0.01 USD used in 24 hours. Raise it with `/timp limit 1`.
+PI_AI_ERROR
+timp
+The limit is now 1 USD in 24 hours, from your next message on.
+Say hi.
+09:21
+Completed
+Completed in 12s
+
+Hi! 👋 How can I help you today?
+
+Usage 10.8K tok
+09:21
+Message or run a task, / commands, @ files or sessions
+Workspace Write
+Qwen4 35B (TIMP, private)
+3 turns 4 steps·172 tok/s
+32K tok·Cache hit 61%
+8%

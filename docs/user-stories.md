@@ -1,0 +1,157 @@
+# User stories
+
+Every story applies to all five agents unless it names one. 
+
+Persona A: a developer new to TIMP. B: a returning user. C: a careful user who wants evidence. D: a user who already has a TIMP wallet.
+
+## All Stories
+
+### STORY-101: Install with the agent's own command
+
+- **Who:** A
+- **Result:** One command per agent. No key, no account.
+- **Checked:** Live: Hermes and OpenClaw from git, dsh from a folder, Pi and OMP from a folder
+
+### STORY-102: Set up in one command
+
+- **Who:** A, D
+- **Result:** Installs the pinned verifier, makes a wallet or finds the one from Typo, and ends with the address and what to send. Safe to run again after it stopped halfway.
+- **Checked:** Live in an empty home folder; unsupported computers get one sentence
+
+### STORY-103: Know the price before paying
+
+- **Who:** A
+- **Result:** README and skill state the price per million tokens and what one short answer cost in tests.
+- **Checked:** Read by the UX testers
+
+### STORY-104: See that the money arrived and what to do next
+
+- **Who:** A, B
+- **Result:** `/timp`: ready or not, balance, deposit, limit. The last line is the next step.
+- **Checked:** Live in all five
+
+### STORY-105: Get the first private answer
+
+- **Who:** A
+- **Result:** Choose the model `timp`, ask. The proxy starts by itself.
+- **Checked:** Live in all five
+
+### STORY-106: Work with files and tools
+
+- **Who:** B
+- **Result:** The private model reads and writes files with the agent's tools.
+- **Checked:** Live in all five (read), Hermes (write and run)
+
+### STORY-107: Keep side tasks private
+
+- **Who:** C
+- **Result:** Titles and summaries use TIMP when it is the default model. The README gives the setting for each agent.
+- **Checked:** Hermes log shows titles on `timp`; the others from their source and documents
+
+### STORY-108: See proof of the last answer
+
+- **Who:** C
+- **Result:** `/timp proof`: machine, checks, cost, receipt. Only this conversation's agent. Survives a proxy restart.
+- **Checked:** Live in all five; unit tests
+
+### STORY-109: Check the machines for free
+
+- **Who:** C
+- **Result:** `/timp verify`.
+- **Checked:** Live
+
+### STORY-110: Learn what is private and what is not
+
+- **Who:** C
+- **Result:** `skills/` and README: private, public, not covered.
+- **Checked:** Asked in Hermes; answered from the skill
+
+### STORY-111: Never get a non-private answer by surprise
+
+- **Who:** C
+- **Result:** If a check or a payment fails, the request fails. The plugin has no fallback, and its address cannot exist.
+- **Checked:** Live: refusal in all five, no other model answered
+
+### STORY-112: Set a spending limit
+
+- **Who:** B, C
+- **Result:** `/timp limit 5`. Default 1 USD in 24 hours. Applies from the next message.
+- **Checked:** Live in all five; unit tests
+
+### STORY-113: Reach the limit or run out of money, and recover
+
+- **Who:** B
+- **Result:** One sentence with the command that fixes it. The same chat continues.
+- **Checked:** Live in all five (limit); empty wallet live in the unpaid run
+
+### STORY-114: No machine is free or passes
+
+- **Who:** B
+- **Result:** The prompt is not sent. The message says to wait or to run `/timp verify`.
+- **Checked:** From code; not seen live
+
+### STORY-115: Try to chat before setup
+
+- **Who:** A
+- **Result:** The error says to run `/timp setup`.
+- **Checked:** Live in Hermes and Pi
+
+### STORY-116: Ask the agent for help with TIMP
+
+- **Who:** A
+- **Result:** The skill `timp-private-inference` in every agent.
+- **Checked:** Live in Hermes
+
+### STORY-117: Strangers in a group chat cannot reach the wallet
+
+- **Who:** C
+- **Result:** Hermes: wallet commands only on the owner's computer. OpenClaw: owner or admin only.
+- **Checked:** OpenClaw refusal seen live; Hermes from code
+
+### STORY-118: A model or a hidden instruction cannot move money by a slash command
+
+- **Who:** C
+- **Result:** Commands are typed by the user and are not tools. The skill tells the agent not to run them.
+- **Checked:** From design. A shell tool can still read the key file: the limit does not cover that
+
+### STORY-119: Get unused deposits back
+
+- **Who:** B
+- **Result:** Automatic after about 2 hours, the next time TIMP runs.
+- **Checked:** Not yet seen live with these plugins
+
+### STORY-120: Take all money out and leave
+
+- **Who:** B
+- **Result:** `/timp withdraw 0x...` shows a preview, `--confirm` sends. Then uninstall.
+- **Checked:** Preview live; sending not tested with money
+
+### STORY-121: Keep the wallet safe and move it
+
+- **Who:** B, C
+- **Result:** Setup prints the path of the key file and says to keep it. A new computer needs only that file.
+- **Checked:** Read by the UX testers
+
+### STORY-122: Use several windows or agents with one wallet
+
+- **Who:** B
+- **Result:** Each has its own proxy and token. The limit is shared.
+- **Checked:** Live: Hermes and Pi open together
+
+### STORY-123: Quit, and nothing keeps running
+
+- **Who:** B
+- **Result:** The proxy ends with the agent.
+- **Checked:** Live in all five: no process left
+
+### STORY-124: Come back after a month, or update
+
+- **Who:** B
+- **Result:** Same wallet, same command. Setup updates an old verifier. Hermes needs `hermes gateway stop`.
+- **Checked:** Update live in Hermes and OpenClaw; an old verifier from code
+
+### STORY-125: Use it in a script
+
+- **Who:** B
+- **Result:** `hermes -z`, `pi -p`, `omp -p`, `openclaw agent`, `dsh headless`.
+- **Checked:** Live in Pi, OMP, OpenClaw, dsh

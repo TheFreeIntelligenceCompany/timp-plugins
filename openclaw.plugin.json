@@ -1,0 +1,83 @@
+{
+  "id": "timp",
+  "name": "TIMP",
+  "description": "Private inference: a model whose operator cannot read your chat.",
+  "categories": [
+    "models"
+  ],
+  "providers": [
+    "timp"
+  ],
+  "providerNames": {
+    "timp": "TIMP (private)"
+  },
+  "activation": {
+    "onStartup": true,
+    "onProviders": [
+      "timp"
+    ],
+    "onCommands": [
+      "timp"
+    ]
+  },
+  "commandAliases": [
+    {
+      "name": "timp",
+      "kind": "runtime-slash"
+    }
+  ],
+  "skills": [
+    "./skills"
+  ],
+  "syntheticAuthRefs": [
+    "timp"
+  ],
+  "modelCatalog": {
+    "providers": {
+      "timp": {
+        "authScope": "plugin",
+        "baseUrl": "https://timp.invalid/v1",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "Jaython/Qwen4-35B-A3B-FP8-Uncensored",
+            "name": "Qwen4 35B (TIMP, private)",
+            "input": [
+              "text"
+            ],
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4000,
+            "cost": {
+              "input": 0.3,
+              "output": 1.2,
+              "cacheRead": 0.06,
+              "cacheWrite": 0
+            },
+            "compat": {
+              "supportsStore": false,
+              "supportsDeveloperRole": false,
+              "supportsReasoningEffort": false,
+              "maxTokensField": "max_tokens"
+            }
+          }
+        ]
+      }
+    },
+    "discovery": {
+      "timp": "static"
+    }
+  },
+  "cliCommands": [
+    {
+      "name": "timp",
+      "description": "Private inference: setup, verify, proof, limit, withdraw, help",
+      "hasSubcommands": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
