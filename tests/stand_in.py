@@ -7,6 +7,7 @@ More than one request for a chat message can be more than one payment."""
 import http.server
 import json
 import os
+import socketserver
 import sys
 import time
 
@@ -66,6 +67,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if sys.argv[1:2] != ["up"]:
         sys.exit(print("0x" + "1" * 40))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
-    print(f"export OPENAI_BASE_URL=http://127.0.0.1:{server.server_port}/v1", flush=True)
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy)   # HTTPServer looks up a host name first, for up to 35 s.
+    server.daemon_threads = True
+    print(f"export OPENAI_BASE_URL=http://127.0.0.1:{server.server_address[1]}/v1", flush=True)
     server.serve_forever()
