@@ -103,7 +103,7 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
     Without text it ends with our error. Only a break inside a tool call that follows text still makes Hermes ask again."""
 
     def __init__(self, stream):
-        self.stream, self.rest, self.last = stream, b"", {}
+        self.stream, self.rest, self.last, self.reason = stream, b"", {}, None
         self.text = self.tool = self.done = False
 
     def pass_on(self, part):
@@ -112,6 +112,8 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
 
     def event(self, event):
         if event == b"data: [DONE]":
+            if self.reason == "stop" and not self.text and not self.tool:
+                return self.end("TIMP sent an empty answer. If you ask again, you pay for a new one.")
             self.done = True
         elif event.startswith(b"data: {"):
             data = json.loads(event[6:])
@@ -122,6 +124,7 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
                 delta = choice.get("delta") or {}
                 self.text |= bool(delta.get("content"))
                 self.tool |= bool(delta.get("tool_calls"))
+                self.reason = choice.get("finish_reason") or self.reason
         return event + b"\n\n"
 
     def end(self, sentence=BROKEN):

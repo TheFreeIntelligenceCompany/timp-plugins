@@ -171,8 +171,8 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'"((?:The|All|Your|No) (?:TIMP|message) .*?\.)"', text)}
-        self.assertEqual(len(fixed(js)), 8)
+            return {s.replace("\\`", "`") for s in re.findall(r'"((?:The|All|Your|No) (?:TIMP(?! proxy)|message) .*?\.)"', text)}
+        self.assertEqual(len(fixed(js)), 7)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
@@ -201,6 +201,7 @@ class OneSource(unittest.TestCase):
         def read(*parts):
             return b"".join(space["Once"](stream(*parts)))
         self.assertEqual(read(text[:9], text[9:] + done), text + done)     # A complete answer passes unchanged.
+        self.assertIn(b"empty answer", read(b'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\n' + done))
         for end in ((), (broken,), (error,), (text[:20],)):
             self.assertTrue(read(text, *end).startswith(text), end)
             self.assertIn(b'CUT"}, "finish_reason": "stop"', read(text, *end), end)
