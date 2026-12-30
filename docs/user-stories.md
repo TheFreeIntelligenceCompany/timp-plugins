@@ -112,7 +112,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** C
 - **Result:** Commands are typed by the user and are not tools. The skill tells the agent not to run them.
-- **Checked:** From design. A shell tool can still read the key file: the limit does not cover that
+- **Checked:** Live in all five: the request to the model has no tool for `/timp`. A shell tool can still read the key file: the limit does not cover that
 
 ### STORY-119: Get unused deposits back
 
@@ -136,7 +136,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B
 - **Result:** Each has its own proxy and token. The limit is shared.
-- **Checked:** Live: Hermes and Pi open together
+- **Checked:** Live: all five agents answered at the same time from one wallet
 
 ### STORY-123: Quit, and nothing keeps running
 
@@ -154,4 +154,4 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B
 - **Result:** `hermes -z`, `pi -p`, `omp -p`, `openclaw agent`, `dsh headless`.
-- **Checked:** Live in Pi, OMP, OpenClaw, dsh
+- **Checked:** Live in all five

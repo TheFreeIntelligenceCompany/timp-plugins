@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""A stand-in for `timp` that costs nothing. It breaks answers in the ways that the real one can, and saves each request.
+
+Put it first in PATH as `timp`, next to an empty program `nvattest`, with an own HOME that has a wallet file and
+~/.timp/agent/config.json. Write a mode to $HOME/mode, send one message in the agent, and count the lines of $HOME/requests.
+More than one request for a chat message can be more than one payment."""
+import http.server
+import json
+import os
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+ERRORS = {   # The codes and words of the real proxy.
+    "busy": (429, "the provider is busy: all slots are used", "provider_busy"),
+    "none": (404, "no healthy provider available for model m", "model_not_found"),
+    "empty": (402, "insufficient USDC balance for 0x1: 0", "insufficient_balance"),
+    "limit": (402, "daily limit of 1000000 micro-USDC reached: 990000 used in the last 24 hours", "insufficient_budget"),
+}
+
+
+def chunk(delta, end=None):
+    data = {"id": "1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": end}]}
+    return b"data: " + json.dumps(data).encode() + b"\n\n"
+
+
+class Proxy(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        self.send_error(404)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        with open(f"{HOME}/requests", "ab") as file:
+            file.write(body + b"\n")
+        mode = open(f"{HOME}/mode").read().strip()   # good, early, start, middle, error, nothing, or a key of ERRORS
+        if mode == "early":                          # The connection breaks before the answer.
+            return self.connection.shutdown(2)
+        if mode in ERRORS:
+            status, text, code = ERRORS[mode]
+            out = json.dumps({"error": {"message": text, "type": code, "code": code}}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("x-should-retry", "false")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            return self.wfile.write(out)
+        self.send_response(200)                      # As the real one: no length, the end is the end of the connection.
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.end_headers()
+        if mode in ("good", "middle", "error"):
+            for word in "This is the first half of a long answer.".split():
+                self.wfile.write(chunk({"content": word + " "}))
+                time.sleep(0.02)
+        if mode == "error":
+            self.wfile.write(b'data: {"error": {"message": "provider streaming inference failed for job 0xab: reset"}}\n\n')
+        if mode in ("good", "nothing"):
+            self.wfile.write(chunk({}, "stop") + b"data: [DONE]\n\n")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] != ["up"]:
+        sys.exit(print("0x" + "1" * 40))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    print(f"export OPENAI_BASE_URL=http://127.0.0.1:{server.server_port}/v1", flush=True)
+    server.serve_forever()

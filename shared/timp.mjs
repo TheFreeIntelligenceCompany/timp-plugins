@@ -96,7 +96,8 @@ export function explain(message = "") {
 	const daily = message.match(/daily limit of (\d+) micro-USDC reached: (\d+) used/);
 	if (daily) {
 		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
-		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or set aside in 24 hours. To continue, type \`/timp limit ${Math.min(1000, Math.max(5, Math.ceil(used + limit)))}\`.`;
+		const wait = message.includes("never fits") ? "" : ", or wait: what is set aside is usually free within 2 hours"; // Too large for the whole limit.
+		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or set aside in 24 hours. To continue, type \`/timp limit ${Math.min(1000, Math.max(5, Math.ceil(used + limit)))}\`${wait}.`;
 	}
 	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 5`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
