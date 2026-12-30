@@ -223,6 +223,15 @@ class OneSource(unittest.TestCase):
             self.assertIn(b'CUT"}, "finish_reason": "stop"', read(text, *end), end)
             self.assertTrue(read(text, *end).endswith(done), end)
             self.assertIn(b"timp_refused", read(*end), end)
+        # Half a tool call makes Hermes ask again, so it gets a tool call only when the answer is complete.
+        tool = b'data: {"choices": [{"delta": {"tool_calls": [{"index": 0}]}}]}\n\n'
+        last = b'data: {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}\n\n'
+        self.assertEqual(read(text, tool, last, done), text + tool + last + done)
+        for end in ((), (broken,), (error,), (last, error)):
+            self.assertNotIn(b"tool_calls", read(text, tool, *end), end)
+            self.assertIn(b'CUT"}, "finish_reason": "stop"', read(text, tool, *end), end)
+            self.assertNotIn(b"tool_calls", read(tool, *end), end)
+            self.assertIn(b"timp_refused", read(tool, *end), end)
 
     def test_openclaw_shows_our_sentence_for_a_refused_payment(self):
         """With the status 402, OpenClaw says "billing problem". It also replaces functions of the stream after we did."""
