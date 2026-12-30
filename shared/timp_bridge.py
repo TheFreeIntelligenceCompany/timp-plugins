@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import urllib.request
@@ -377,7 +378,7 @@ def verify(_args) -> None:
     good = [row for row in rows if row[-1].strip() == "ok"]
     say(f"{len(good)} of {len(rows)} machine{'s' * (len(rows) != 1)} passed. This check is free")
     for row in rows:
-        say(f"  {'passed' if row in good else 'FAILED'}  {short(row[1])}" + ("" if row in good else f"\n          {row[-1]}"))
+        say(f"  {'passed' if row in good else 'FAILED'}  {short(row[1])}" + ("" if row in good else "\n" + textwrap.fill(row[-1].replace("failed: ", "", 1), 78, initial_indent=" " * 10, subsequent_indent=" " * 10)))
     say("Checked: Intel TDX signature, exact software, NVIDIA GPU report, price")
     say("\nThe only software that passes, by SHA-256:")
     for image in sorted(set(re.findall(r"image: \S*/(\S+@sha256:[0-9a-f]{64})", Path(clean_env()["TIMP_MARKET_POLICY"]).read_text()))):
