@@ -161,6 +161,7 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 
 - The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. If you already have a Typo wallet, setup uses that one, and shows its path.
 - To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs. Less than 0.01 USDC waits until you withdraw.
+- Each answer holds its highest price, 0.02 to 0.07 USD in our tests, until the machine settles it for the real price, often 0.001. That took up to 40 minutes. With the limit of 1 USD, an agent can make about 40 requests in that time. For longer work, use `/timp limit 5`.
 - The wallet is a file of yours, and your agent's shell can read your files. Keep in it only what you plan to spend.
 
 ## Update
@@ -191,7 +192,8 @@ Type `/timp`. Its last line is the next step.
 |---|---|
 | TIMP is not set up | `/timp setup` |
 | too little USDC, or no ETH | Send it on Base to the address in `/timp` |
-| TIMP limit reached | `/timp limit` with a higher number |
+| TIMP limit reached, or held for recent answers | `/timp limit` with a higher number, or wait up to an hour |
+| cannot reach the Base blockchain | Check your internet connection |
 | No TIMP machine can be used now | `/timp verify` shows why. If no machine passes, update this plugin: it holds the list of accepted software |
 | all machines are busy | Wait a minute and ask again |
 | the answer did not arrive complete | Ask again. The agent does not repeat it by itself, because each request is a payment |

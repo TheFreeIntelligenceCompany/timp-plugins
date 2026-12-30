@@ -154,6 +154,8 @@ def timp(*args: str, key: Path | None = None, timeout: float = 180, codes: tuple
         raise Problem("The network did not answer in time.", "Try again in a minute.")
     if done.returncode not in codes or not (done.stdout or done.returncode == 0):
         lines = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()
+        if "connection to the blockchain node failed" in lines[-1]:
+            raise Problem("This computer cannot reach the Base blockchain.", "Check your internet connection, then try again.")
         raise Problem(re.sub(r"^(timp: )?error: ", "", lines[-1]))
     return done.stdout
 
@@ -254,6 +256,11 @@ def wallet_status(key: Path) -> dict:
     return json.loads(timp("status", "--json", key=key))
 
 
+def higher(limit: float) -> int:
+    """A limit to suggest: enough for a day of work with an agent, and at least twice the old one."""
+    return min(1000, max(5, round(2 * limit)))
+
+
 def paid_in(now: dict) -> int:
     return sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
 
@@ -264,13 +271,15 @@ def status(_args) -> None:
     try:
         now = wallet_status(key)
     except Problem as exc:
-        raise Problem(f"Cannot read the balance of {address}: {exc}", "Run `/timp` again in a minute.")
+        raise Problem(f"Cannot read the balance of {address}. {exc}", exc.next or "Run `/timp` again in a minute.")
     locked = now["total_remaining_micro_usdc"]
     usdc, wei, limit = now["usdc_balance_micro"], now["eth_balance_wei"], limit_usd()
     funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
     # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
-    say("TIMP needs money" if need else "TIMP is ready")
+    # One request of an agent can reserve 0.07 USD. TIMP itself counts all of the last 24 hours, so it can refuse earlier.
+    full = limit * 1e6 - paid_in(now) + locked < 80_000
+    say("TIMP needs money" if need else "TIMP is ready, but your limit is almost used up" if full else "TIMP is ready")
     say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")
     if now["active_channels"]:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
@@ -291,6 +300,9 @@ def status(_args) -> None:
         say(f"      to {address}")
         say("      An exchange can send both. Choose the Base network.")
         say("      Then run /timp again.")
+    elif full:
+        say(f"Next: run /timp limit {higher(limit)}, or wait. Each answer holds its highest price")
+        say("      until the machine settles it, often within an hour.")
     elif outdated():
         say("Next: run /timp setup to update the verifier.")
     else:
@@ -376,7 +388,7 @@ def verify(_args) -> None:
 
 def limit(args) -> None:
     if args.value is None:
-        return say(f"The limit is {limit_usd():g} USD in 24 hours. To change it: /timp limit 5")
+        return say(f"The limit is {limit_usd():g} USD in 24 hours. To change it: /timp limit {higher(limit_usd())}")
     try:
         value = round(float(args.value.lstrip("$")), 2)
     except ValueError:

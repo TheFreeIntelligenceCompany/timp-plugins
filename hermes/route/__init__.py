@@ -86,7 +86,7 @@ def explain(body):
     if "USDC balance" in message:
         return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
     if "may still be locked" in message:
-        return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return."
+        return "Your TIMP limit is held for recent answers until the machine settles them, often within an hour. Wait, or raise it: `/timp limit` shows how."
     if re.search(r"no (\w+ )*provider (offers|available)", message):
         return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why."
     if "no ETH" in message:

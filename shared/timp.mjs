@@ -103,7 +103,7 @@ export function explain(message = "") {
 		return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one.";
 	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
 	if (message.includes("may still be locked"))
-		return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return.";
+		return "Your TIMP limit is held for recent answers until the machine settles them, often within an hour. Wait, or raise it: `/timp limit` shows how.";
 	if (/no (\w+ )*provider (offers|available)/.test(message))
 		return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why.";
 	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";
