@@ -24,6 +24,8 @@ export default {
 		modelId === MODEL ? { ...model, provider: "timp", api: "openai-completions", baseUrl: NOWHERE } : undefined,
 	// OpenClaw calls this before each request. The proxy starts with the first one.
 	prepareRuntimeAuthV2: () => endpoint(),
+	// Each request is a payment. OpenClaw does not repeat a "format" failure, so only the user asks again.
+	classifyFailoverReason: ({ errorMessage }) => (explain(errorMessage) === errorMessage ? undefined : "format"),
 	formatUserFacingError: ({ errorMessage }) => {
 		const text = explain(errorMessage);
 		return text === errorMessage ? undefined : text; // Undefined keeps OpenClaw's own wording.
