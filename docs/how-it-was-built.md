@@ -98,6 +98,8 @@ Pi, OMP and OpenClaw were supposed to be the same, because they print the same t
 
 For the status, three designers made competing versions and three judges scored them. The best order won, but one judge found that its numbers were not always true, so it uses the numbers of another version. It has 8 lines instead of 12, and what you can still spend comes first.
 
+At the end, two readers who knew nothing tried to rebuild the product from its written specification, and a reviewer compared each error with the proxy. That found four more faults: half a tool call still cost a second request in Hermes, a break in an answer without streaming too, the warning that an answer is not signed was hidden, and a moved wallet needs two more files.
+
 To add an agent, break the connection before, at the start of and in the middle of an answer, and count the requests. Reading the source was not enough: we had missed this in four agents.
 
 We tested the changes again live in Hermes ([proof and check](runs/hermes-proof.png), [refusal](runs/hermes-refusal.png)) and dsh ([picture](runs/dsh-web.png)).
