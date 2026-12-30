@@ -273,11 +273,11 @@ def status(_args) -> None:
         say(f"  Deposit  {usd(locked)} held for answers, not in the balance.")
         say(f"           The unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
-    if back:
+    if back >= 10_000:                       # TIMP leaves less than a cent until a withdrawal.
         say(f"  Coming   {usd(back)} from old deposits, with your next question")
     say(f"  Limit    {limit:g} USD in 24 hours, deposits included")
     say("  Price    0.30 USD per million tokens in, 1.20 out.")
-    say("           A short answer costs less than 0.01 USD")
+    say("           A short question costs less than 0.01 USD")
     say(f"  Wallet   {address} on Base")
     say()
     if need:
@@ -295,7 +295,7 @@ def status(_args) -> None:
 def saved(folder: str, owner: int | None) -> list[dict]:
     """The file of this harness, or all files if the caller is outside a harness."""
     found = []
-    for file in (STATE / folder).glob("*.json" if owner is None else f"{owner}.json"):
+    for file in (STATE / folder).glob("*.json" if owner is None else f"{owner}-*.json"):
         with contextlib.suppress(OSError, ValueError):   # Another process can delete it at any time.
             found.append(json.loads(file.read_text()))
     return found
@@ -428,39 +428,34 @@ def show_help(_args) -> None:
 def proxy(args) -> None:
     """Run `timp up` as a child until stdin closes, so that it always ends with the harness.
 
-    Prints one JSON line: {"base_url", "api_key"} or {"error", "next"}. The port is one that the child
+    Prints one JSON line: {"base_url", "api_key", "config", "settings"} or {"error", "next"}. The port is one that the child
     itself has bound, read from its own output, so another program cannot pose as the proxy.
-    Prints {"replaced": true} after a setting changed: the next request needs a new proxy."""
+    "config" and "settings" are the settings file and its text: if they differ later, start a new proxy."""
     key = require_ready()
     token = secrets.token_urlsafe(32)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     log = os.open(STATE / "proxy.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    settings = config()                      # Read before the limit, so that no later change is missed.
+    file = STATE / "config.json"
+    settings = file.read_text()              # Read before the limit, so that no later change is missed.
     usd_limit = f"{limit_usd():.6f}"
     child = subprocess.Popen(
         [str(timp_bin()), "up", "--host", "127.0.0.1", "--port", "0", "--private-key-file", str(key),
          "--budget-usd", usd_limit, "--daily-usd", usd_limit],
         env={**clean_env(), "TIMP_PROXY_TOKEN": token}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True)
-    run_file = STATE / "run" / f"{args.owner or os.getpid()}.json"
-    at = {}                                  # {"base_url", "api_key"} when the child is ready.
-
-    def keep_proof():
-        data = ask_proof(at, timeout=3) if at and child.poll() is None else None
-        if data and all(data["last_receipt"]["timestamp"] >= old["last_receipt"]["timestamp"] for old in saved("proofs", args.owner)):
-            save_private(STATE / "proofs" / run_file.name, json.dumps(data))
-            for old in sorted((STATE / "proofs").glob("*.json"), key=lambda f: f.stat().st_mtime)[:-20]:
-                old.unlink(missing_ok=True)
-
-    def forget_address():
-        # After a change of settings, the next proxy of this harness uses the same file.
-        if run_file.exists() and json.loads(run_file.read_text()) == at:
-            run_file.unlink(missing_ok=True)
+    # Each proxy has its own files: after a change of settings, a harness has two for a while.
+    name = f"{args.owner or os.getpid()}-{os.getpid()}.json"
+    run_file = STATE / "run" / name
 
     def stop(*_):
         try:
-            keep_proof()
-            forget_address()
-        except (OSError, ValueError, KeyError):
+            if child.poll() is None and run_file.exists():
+                data = ask_proof(json.loads(run_file.read_text()), timeout=3)
+                if data:
+                    save_private(STATE / "proofs" / name, json.dumps(data))
+                    for old in sorted((STATE / "proofs").glob("*.json"), key=lambda f: f.stat().st_mtime)[:-20]:
+                        old.unlink(missing_ok=True)
+            run_file.unlink(missing_ok=True)
+        except (OSError, ValueError):
             pass                             # Another proxy was tidying up too. Ending the child matters more.
         finally:
             if child.poll() is None:
@@ -475,14 +470,12 @@ def proxy(args) -> None:
         stop()
 
     def end_when_settings_change():
-        while not at or config() == settings:
-            time.sleep(0.5)
-        keep_proof()
-        forget_address()
-        say(json.dumps({"replaced": True}))   # The harness starts a new proxy, with the new settings, for the next request.
-        for _ in range(DRAIN_SECONDS // 2):   # An answer that is on its way is paid for. Let it finish.
-            time.sleep(2)
-            keep_proof()
+        # The harness compares the settings before each request, and then starts a new proxy.
+        # This one gets no new requests. An answer that is on its way is paid for, so let it finish.
+        with contextlib.suppress(OSError):
+            while file.read_text() == settings:
+                time.sleep(1)
+        time.sleep(DRAIN_SECONDS)
         stop()
         os._exit(0)
 
@@ -504,10 +497,8 @@ def proxy(args) -> None:
             lines = (STATE / "proxy.log").read_text(errors="replace").strip().splitlines()
             raise Problem("The TIMP proxy did not start: " + re.sub(r"^(timp: )?error: ", "", lines[-1] if lines else "no message"),
                           "Run `/timp`.")
-        address = {"base_url": url, "api_key": token}
-        save_private(run_file, json.dumps(address))
-        say(json.dumps(address))
-        at.update(address)
+        save_private(run_file, json.dumps({"base_url": url, "api_key": token}))
+        say(json.dumps({"base_url": url, "api_key": token, "config": str(file), "settings": settings}))
         for _ in child.stdout:
             pass
         child.wait()

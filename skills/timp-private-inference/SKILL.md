@@ -30,7 +30,7 @@ Start with `/timp`. Its last line is the next step.
 3. The user selects the model `Jaython/Qwen4-35B-A3B-FP8-Uncensored` from the provider `timp`, with `/model`.
 4. After the first answer, `/timp proof` shows the evidence.
 
-Price: 0.30 USD per million input tokens, 0.06 cached, 1.20 output. A short answer costs less than 0.01 USD.
+Price: 0.30 USD per million input tokens, 0.06 cached, 1.20 output. A short question costs less than 0.01 USD. A long chat costs more, because each request sends all of it.
 
 The first answer can take a minute, because a deposit is made and the machine is checked. Later answers start faster.
 

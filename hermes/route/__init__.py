@@ -4,7 +4,6 @@ import json
 import math
 import os
 import re
-import select
 import subprocess
 import sys
 import threading
@@ -29,8 +28,9 @@ def endpoint():
     """The running proxy of this process, or {"error", "next"}."""
     global _proxy
     with _lock:
-        if _proxy and _proxy[0].poll() is None and select.select([_proxy[0].stdout], [], [], 0)[0]:
-            _replaced[:] = [old for old in _replaced if old.poll() is None] + [_proxy[0]]
+        _replaced[:] = [old for old in _replaced if old.poll() is None]
+        if _proxy and _proxy[0].poll() is None and Path(_proxy[1]["config"]).read_text() != _proxy[1]["settings"]:
+            _replaced.append(_proxy[0])
             _proxy = None
         if _proxy is None or _proxy[0].poll() is not None:
             process = subprocess.Popen([sys.executable, str(BRIDGE), "proxy", "--owner", str(os.getpid())],
@@ -75,7 +75,7 @@ def explain(body):
     if daily:
         limit, used = (int(micro) / 1e6 for micro in daily.groups())
         return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or held in deposits in 24 hours. "
-                f"To continue, type `/timp limit {max(1, math.ceil(used + limit))}`.")
+                f"To continue, type `/timp limit {min(1000, max(1, math.ceil(used + limit)))}`.")
     if "USDC balance" in message:
         return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
     if "may still be locked" in message:
@@ -136,8 +136,10 @@ def classify(error, *, error_code="", message="", body=None, **_):
         return None
     detail = (body or {}).get("error") or body or {}
     # As a usage limit, Hermes shows our sentence alone. For other reasons it adds "Fix: pick another model".
+    # The hook_ flags keep it from sending the prompt to a fallback model, or again with another key.
     return {"reason": "billing", "retryable": False, "error_context": {
-        "usage_window": True, "display_message": f"{detail.get('message') or message} Another model would not be private."}}
+        "usage_window": True, "hook_declines_fallback": True, "hook_declines_rotation": True,
+        "display_message": f"{detail.get('message') or message} Another model would not be private."}}
 
 
 plugin.model_provider(lambda services: Timp(

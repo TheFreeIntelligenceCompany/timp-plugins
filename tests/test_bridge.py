@@ -63,7 +63,7 @@ class Bridge(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             proofs = Path(home, ".timp/agent/proofs")
             proofs.mkdir(parents=True)
-            (proofs / "11.json").write_text(json.dumps({"last_receipt": RECEIPT, "pinned_providers": [PIN]}))
+            (proofs / "11-5.json").write_text(json.dumps({"last_receipt": RECEIPT, "pinned_providers": [PIN]}))
             self.assertIn("0.001281", run(home, "proof", "--owner", "11")[1])
             self.assertIn("0.001281", run(home, "proof")[1])
             self.assertEqual(run(home, "proof", "--owner", "12")[0], 1)
@@ -103,31 +103,50 @@ class Bridge(unittest.TestCase):
                 if not word:                       # Money in an older payment contract goes too, so the preview says so.
                     self.assertIn("2.00 USDC", " ".join(said))
 
-    def test_a_new_limit_lets_the_current_answer_finish(self):
-        """The harness is told to start a new proxy, and the old one stays for the answer that is on its way."""
-        with tempfile.TemporaryDirectory() as home:
-            bin = Path(home, ".local/bin")
-            bin.mkdir(parents=True)
-            (bin / "timp").write_text("#!/bin/sh\necho $$ > $HOME/pid\necho export OPENAI_BASE_URL=http://127.0.0.1:9/v1\nexec sleep 60\n")
-            (bin / "nvattest").write_text("#!/bin/sh\n")
-            for file in bin.iterdir():
-                file.chmod(0o755)
-            state = Path(home, ".timp/agent")
-            state.mkdir(parents=True)
-            (state / "wallet.key").write_text("x")
-            (state / "config.json").write_text(json.dumps({"wallet": str(state / "wallet.key")}))
-            proxy = subprocess.Popen([sys.executable, ROOT / "shared/timp_bridge.py", "proxy", "--owner", "7"], text=True,
-                                     env={"HOME": home, "PATH": f"{bin}:/usr/bin:/bin"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-            self.assertIn("base_url", json.loads(proxy.stdout.readline()))
-            self.assertTrue((state / "run/7.json").exists())
-            run(home, "limit", "5")
-            self.assertEqual(json.loads(proxy.stdout.readline()), {"replaced": True})
-            self.assertFalse((state / "run/7.json").exists())
-            os.kill(int(Path(home, "pid").read_text()), 0)     # Raises if the child has ended.
-            self.assertIsNone(proxy.poll())
-            proxy.stdin.close()                                # The harness ends.
-            proxy.wait(15)
-            proxy.stdout.close()
+    def test_a_new_limit_starts_a_new_proxy_and_the_old_one_finishes(self):
+        """Both adapters: the very next request after a change uses a new proxy, and the old one stays for its answer."""
+        node = f"""
+            const {{ endpoint }} = await import('{(ROOT / 'shared/timp.mjs').as_uri()}');
+            const {{ execFileSync, spawnSync }} = await import('node:child_process');
+            const {{ readFileSync }} = await import('node:fs');
+            const seen = [await endpoint(), await endpoint()];
+            execFileSync('python3', ['{ROOT / 'shared/timp_bridge.py'}', 'limit', '5']);
+            seen.push(...await Promise.all([endpoint(), endpoint()]), await endpoint());
+            console.log(JSON.stringify(seen.map((at) => at.apiKey)));
+            console.log(readFileSync(process.env.HOME + '/pids', 'utf8').trim().split(/\\s+/).filter((pid) => !spawnSync('ps', ['-p', pid]).status).length);
+            process.exit();"""
+        python = f"""
+import json, os, subprocess, sys, threading
+from pathlib import Path
+source = Path({str(ROOT / 'hermes/route/__init__.py')!r})
+code = source.read_text()                     # Without Hermes' own packages: only the part that starts the proxy.
+names = dict(threading=threading, subprocess=subprocess, sys=sys, os=os, json=json, Path=Path, BRIDGE=source.with_name("timp_bridge.py"))
+exec(code[code.index("_lock ="):code.index("def prepare")], names)
+endpoint = names["endpoint"]
+seen = [endpoint(), endpoint()]
+subprocess.run([sys.executable, names["BRIDGE"], "limit", "5"], stdout=subprocess.DEVNULL)
+seen += [endpoint(), endpoint(), endpoint()]
+print(json.dumps([at["api_key"] for at in seen]))
+print(sum(not subprocess.run(["ps", "-p", pid], stdout=subprocess.DEVNULL).returncode for pid in Path(os.environ["HOME"], "pids").read_text().split()))"""
+        for command in (["node", "--input-type=module", "-e", node], [sys.executable, "-c", python]):
+            with tempfile.TemporaryDirectory() as home:
+                bin, state = Path(home, "bin"), Path(home, ".timp/agent")
+                bin.mkdir()
+                state.mkdir(parents=True)
+                (bin / "timp").write_text("#!/bin/sh\necho $$ >> $HOME/pids\necho export OPENAI_BASE_URL=http://127.0.0.1:9/v1\nexec sleep 30\n")
+                (bin / "nvattest").write_text("#!/bin/sh\n")
+                for file in bin.iterdir():
+                    file.chmod(0o755)
+                (state / "wallet.key").write_text("x")
+                (state / "config.json").write_text(json.dumps({"wallet": str(state / "wallet.key")}))
+                done = subprocess.run(command, env={**os.environ, "HOME": home, "PATH": f"{bin}:{os.environ['PATH']}",
+                                                     "PYTHONDONTWRITEBYTECODE": "1"},  # The proxies end a moment after us.
+                                      capture_output=True, text=True, timeout=30)
+                self.assertEqual(done.stdout.count("\n"), 2, done.stderr)
+                keys, alive = (json.loads(line) for line in done.stdout.splitlines())
+                self.assertEqual((keys[0], keys[2], keys[2]), (keys[1], keys[3], keys[4]))
+                self.assertNotEqual(keys[0], keys[2])
+                self.assertEqual(alive, 2)
 
     def test_two_changes_at_once_both_stay(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(bridge, "STATE", Path(home)):
@@ -175,7 +194,7 @@ class OneSource(unittest.TestCase):
             process.exit();"""
         with tempfile.TemporaryDirectory() as bin:      # A python3 that answers like the bridge.
             fake = Path(bin, "python3")
-            fake.write_text("""#!/bin/sh\necho '{"base_url": "http://127.0.0.1:5/v1", "api_key": "k"}'\ncat\n""")
+            fake.write_text("""#!/bin/sh\necho '{"base_url": "http://127.0.0.1:5/v1", "api_key": "k", "config": "/dev/null", "settings": ""}'\ncat\n""")
             fake.chmod(0o755)
             env = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "NO_PROXY": "corp.example"}
             env.pop("no_proxy", None)

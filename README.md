@@ -111,6 +111,8 @@ When a request fails, OpenClaw tries your fallback models. Turn that off, so tha
 openclaw config set agents.defaults.model.fallbacks '[]'
 ```
 
+An agent that has its own `model.fallbacks` in `agents.entries` needs the same.
+
 If you set `agents.defaults.utilityModel`, change it to the same model: OpenClaw sends titles and recaps there. Then restart the gateway, and type `/new`: an older chat keeps the model that it had.
 
 `/timp` works in chats that go through the gateway, and only for the owner. `withdraw` works only in a terminal. In a terminal, and with `openclaw tui --local`, use `openclaw timp`.
@@ -158,7 +160,7 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 ## Money
 
 - The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. If you already have a Typo wallet, setup uses that one, and shows its path.
-- To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs.
+- To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs. Less than 0.01 USDC waits until you withdraw.
 - The wallet is a file of yours, and your agent's shell can read your files. Keep in it only what you plan to spend.
 
 ## Update

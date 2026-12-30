@@ -17,7 +17,7 @@ agent ──► timp provider (our plugin)
           confidential GPU machine ──► answer + signed receipt
 ```
 
-The proxy is a child of the agent. It ends when the agent's pipe closes, so nothing stays behind. After a change of the limit, the old proxy finishes its answers and the next request starts a new one.
+The proxy is a child of the agent. It ends when the agent's pipe closes, so nothing stays behind. Before each request the adapter compares the settings with those the proxy started with. After a change it starts a new proxy, and the old one stays up to 10 minutes to finish its answers.
 
 The plugin gives the agent an address that leads nowhere: `https://timp.invalid/v1` in Hermes, a closed port of this computer in the others. Each request is sent to the proxy instead. If that step ever fails, the prompt goes nowhere.
 
