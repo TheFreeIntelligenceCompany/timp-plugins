@@ -17,13 +17,13 @@ agent ──► timp provider (our plugin)
           confidential GPU machine ──► answer + signed receipt
 ```
 
-The proxy is a child of the agent. It ends when the agent's pipe closes, so nothing stays behind.
+The proxy is a child of the agent. It ends when the agent's pipe closes, so nothing stays behind. Before each request the adapter compares the settings with those the proxy started with. After a change it starts a new proxy, and the old one stays up to 10 minutes to finish its answers.
 
-The plugin gives the agent the address `https://timp.invalid/v1`, which cannot exist. Each request is sent to the proxy instead. If that step ever fails, the prompt goes nowhere.
+The plugin gives the agent an address that leads nowhere: `https://timp.invalid/v1` in Hermes, a closed port of this computer in the others. Each request is sent to the proxy instead. If that step ever fails, the prompt goes nowhere.
 
 ## Steps
 
-1. **Stories.** We wrote 22 user stories, and two reviewers with four viewpoints attacked them. This added: strangers in a group chat must not reach the wallet, no silent change to another model, a spending limit, and one wallet for all agents. It removed a separate `ask` command and a separate `reclaim` command.
+1. **Stories.** We wrote the user stories with the Shipper skill (25 in the end), and two reviewers with four viewpoints attacked them. This added: strangers in a group chat must not reach the wallet, no silent change to another model, a spending limit, and one wallet for all agents. It removed a separate `ask` command and a separate `reclaim` command.
 2. **Contracts before code.** For each agent we read the installed version's own source for four things: how a provider gets an address that is known only at run time, how a command prints without sending text to the model, how a skill is found, and how to test in an isolated folder.
 3. **One bridge.** All logic is in `shared/timp_bridge.py`. Each adapter only connects it to the agent.
 4. **Unpaid run.** Setup, status, limit, verify, and a refused request, in an empty home folder.
@@ -70,6 +70,19 @@ Reading the code did not show these. Running it did.
 ## What the UX review found
 
 Two first-time users got only a goal and the README. A third reviewer read everything and doubted it. They led to these changes: the refusal says how much is used and suggests a higher limit; `verify` shows the software that passes; `withdraw` says what is wrong with an address and whether a deposit is still open; the README has steps to update and to leave; `hermes` chats refuse `proof --json`, which shows the wallet; and `openclaw timp proof` finds the last answer.
+
+### The four UX skills
+
+Then we ran the skills `ux-paths`, `ux-walker`, `ux-flow` and `ux-visual`. Terminal screens were captured from tmux with their colors and turned into pictures, so the visual rules applied to them too. The web interface of dsh ran in a browser. Hermes and dsh were walked; Pi, OMP and OpenClaw print the same text.
+
+| Skill | What it did | What it found |
+|---|---|---|
+| `ux-paths` | Wrote all 25 stories out in steps, and looked for journeys without a story | A new limit cut off answers in other windows, maybe paid ones. Two installers could run at once. Hermes and OpenClaw send a failed request to the user's fallback models, and only the OMP section said so |
+| `ux-walker` | Walked 15 stories in Hermes and 10 in dsh, and typed wrong commands | In dsh the skill did not load, and `/timp` in a new session showed nothing. Hermes keeps the proxy after `/quit`. `/timp proof` did not say which answer it means |
+| `ux-flow` | Counted steps in 8 journeys: 3 minimal, 4 acceptable, 1 convoluted | Setup in Hermes took 9 steps instead of 5, with a silent wait of 2 to 3 minutes. The higher limit that a refusal suggested could be too low |
+| `ux-visual` | Looked at every output at 4 sizes in each of the two | Lines of up to 105 columns broke in the middle of words. Hermes said "Fix: pick another model" above our sentence that another model is not private |
+
+All of these are fixed, except two that belong to the agent. dsh shows no command result in an empty session, so the README says to ask something first. Hermes shows nothing while a `/timp` command runs, so the README sets up with `hermes timp setup`, which shows its progress. We tested the changes again live in Hermes ([proof and check](runs/hermes-proof.png), [refusal](runs/hermes-refusal.png)) and dsh ([picture](runs/dsh-web.png)).
 
 One limit remains. An agent with a shell can read any file of its user, so also the wallet key. `/timp` commands are not tools, and the skill tells the agent not to run them, but that is an instruction and not a lock.
 

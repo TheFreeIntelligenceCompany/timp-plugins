@@ -46,7 +46,19 @@ If Hermes was already running, quit it and stop its background service:
 hermes gateway stop
 ```
 
-Then start `hermes`, in a new chat.
+If you use fallback models in Hermes, remove them. When a request fails, Hermes sends it to the next one, and that is not private:
+
+```sh
+hermes fallback clear
+```
+
+Then set up, in the same terminal. It shows its progress, and ends with your wallet address:
+
+```sh
+hermes timp setup
+```
+
+Send the money to that address, start `hermes`, and ask something.
 
 ### Pi
 
@@ -93,6 +105,14 @@ OpenClaw asks you to confirm a plugin from GitHub.
 openclaw config set agents.defaults.model.primary timp/Jaython/Qwen4-35B-A3B-FP8-Uncensored
 ```
 
+When a request fails, OpenClaw tries your fallback models. Turn that off, so that nothing private goes there:
+
+```sh
+openclaw config set agents.defaults.model.fallbacks '[]'
+```
+
+An agent that has its own `model.fallbacks` in `agents.entries` needs the same.
+
 If you set `agents.defaults.utilityModel`, change it to the same model: OpenClaw sends titles and recaps there. Then restart the gateway, and type `/new`: an older chat keeps the model that it had.
 
 `/timp` works in chats that go through the gateway, and only for the owner. `withdraw` works only in a terminal. In a terminal, and with `openclaw tui --local`, use `openclaw timp`.
@@ -112,7 +132,9 @@ Add this to `~/.dsh/profiles/web/cordis.patch.yml`, in place of `[]`:
     model: Jaython/Qwen4-35B-A3B-FP8-Uncensored
 ```
 
-Then start `dsh web` and make a new session: an older one keeps the model that it had. This computer also needs `pnpm`, which dsh uses to install plugins. The plugin also keeps titles, reports and translations on the model of their own chat; by default dsh sends them to DeepSeek when it can. The result of `/timp` is one line. Click it to open the rest.
+Then start `dsh web`, make a new session, and ask something. The reply says that TIMP is not set up: now type `/timp setup`. Ask first, because dsh shows the result of a command only in a session that has a message. An older session keeps the model that it had.
+
+This computer also needs `pnpm`, which dsh uses to install plugins. The plugin also keeps titles, reports and translations on the model of their own chat; by default dsh sends them to DeepSeek when it can. The result of `/timp` is one line. Click it to open the rest.
 
 ## Commands
 
@@ -137,8 +159,8 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 
 ## Money
 
-- The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. If you already have a Typo wallet, setup uses that one.
-- To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs.
+- The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. If you already have a Typo wallet, setup uses that one, and shows its path.
+- To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs. Less than 0.01 USDC waits until you withdraw.
 - The wallet is a file of yours, and your agent's shell can read your files. Keep in it only what you plan to spend.
 
 ## Update
@@ -159,7 +181,7 @@ Then restart the agent and type `/timp setup`.
 2. Type `/timp withdraw 0x...` and check the preview. Add `--confirm` to send. It sends all USDC, and takes back ended deposits first.
 3. The rest of the ETH stays in the wallet. To move it, import the key file into any wallet app.
 4. Choose another default model, and remove the plugin with your agent's own command, such as `hermes plugins uninstall timp` or `pi remove git:github.com/TheFreeIntelligenceCompany/timp-plugins`.
-5. When the wallet is empty, you can delete `~/.timp`, `~/.timp-demo` (the verifier), `~/.local/bin/timp` and `~/.local/bin/nvattest`.
+5. When you have moved the ETH or kept a copy of the key, you can delete `~/.timp`, `~/.timp-demo` (the verifier), `~/.local/bin/timp` and `~/.local/bin/nvattest`.
 
 ## Problems
 
@@ -169,7 +191,8 @@ Type `/timp`. Its last line is the next step.
 |---|---|
 | TIMP is not set up | `/timp setup` |
 | too little USDC, or no ETH | Send it on Base to the address in `/timp` |
-| over your TIMP limit | `/timp limit` with a higher number |
+| TIMP limit reached | `/timp limit` with a higher number |
+| No TIMP machine can be used now | `/timp verify` shows why. If no machine passes, update this plugin: it holds the list of accepted software |
 | all machines are busy | Wait a minute and ask again |
 | the answer did not arrive complete | Ask again. The agent does not repeat it by itself, because each request is a payment |
 | the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |

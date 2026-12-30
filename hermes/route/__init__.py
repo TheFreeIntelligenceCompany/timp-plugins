@@ -1,6 +1,7 @@
 """The `timp` model provider. The local verifying proxy starts with the first request."""
 import asyncio
 import json
+import math
 import os
 import re
 import subprocess
@@ -19,13 +20,25 @@ MODEL = "Jaython/Qwen4-35B-A3B-FP8-Uncensored"
 # Not a real host. A request that does not go through Local or AsyncLocal fails and never leaves this computer.
 BASE_URL = "https://timp.invalid/v1"
 _lock = threading.Lock()
+_replaced = []     # Proxies that finish an answer after a setting changed. Closing their stdin would end them.
 _proxy = None      # (process, {"base_url", "api_key"}). Its stdin closes when Hermes ends, however it ends.
+
+
+def _changed(at):
+    try:
+        return str(os.stat(at["config"]).st_mtime_ns) != at["settings"]
+    except OSError:
+        return True    # The new proxy says what is wrong.
 
 
 def endpoint():
     """The running proxy of this process, or {"error", "next"}."""
     global _proxy
     with _lock:
+        _replaced[:] = [old for old in _replaced if old.poll() is None]
+        if _proxy and _proxy[0].poll() is None and _changed(_proxy[1]):
+            _replaced.append(_proxy[0])
+            _proxy = None
         if _proxy is None or _proxy[0].poll() is not None:
             process = subprocess.Popen([sys.executable, str(BRIDGE), "proxy", "--owner", str(os.getpid())],
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -68,20 +81,22 @@ def explain(body):
     daily = re.search(r"daily limit of (\d+) micro-USDC reached: (\d+) used", message)
     if daily:
         limit, used = (int(micro) / 1e6 for micro in daily.groups())
-        return (f"This would go over your TIMP limit: {used:.2f} of {limit:g} USD used in 24 hours. "
-                f"Raise it with `/timp limit {max(1, limit * 2):g}`.")
+        return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or held in deposits in 24 hours. "
+                f"To continue, type `/timp limit {min(1000, max(1, math.ceil(used + limit)))}`.")
     if "USDC balance" in message:
         return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
     if "may still be locked" in message:
         return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return."
+    if re.search(r"no (\w+ )*provider (offers|available)", message):
+        return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why."
     if "no ETH" in message:
         return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some."
     return f"{message}. Run `/timp`."
 
 
 def final(response):
-    """True if Hermes must not repeat the request by itself: money is missing, or it may already be paid."""
-    return response.status_code == 402 or response.headers.get("x-should-retry") == "false"
+    """True if Hermes must not repeat the request by itself: money or a machine is missing, or it may already be paid."""
+    return response.status_code in (402, 404) or response.headers.get("x-should-retry") == "false"
 
 
 class Local(httpx.HTTPTransport):
@@ -127,9 +142,11 @@ def classify(error, *, error_code="", message="", body=None, **_):
     if error_code != "timp_refused":
         return None
     detail = (body or {}).get("error") or body or {}
-    # Hermes adds a hint to pick another model.
-    return {"reason": "format_error", "retryable": False,
-            "error_context": {"display_message": f"{detail.get('message') or message} Another model would not be private."}}
+    # As a usage limit, Hermes shows our sentence alone. For other reasons it adds "Fix: pick another model".
+    # The hook_ flags keep it from sending the prompt to a fallback model, or again with another key.
+    return {"reason": "billing", "retryable": False, "error_context": {
+        "usage_window": True, "hook_declines_fallback": True, "hook_declines_rotation": True,
+        "display_message": f"{detail.get('message') or message} Another model would not be private."}}
 
 
 plugin.model_provider(lambda services: Timp(

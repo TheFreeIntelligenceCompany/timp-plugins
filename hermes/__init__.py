@@ -26,7 +26,7 @@ def bridge(args, echo=None):
     return process.wait(), "".join(lines).rstrip()
 
 
-@plugin.command("timp", "Private inference: setup, balance, proof", args_hint="[setup|verify|proof|limit|withdraw|help]")
+@plugin.command("timp", "Private inference: setup, verify, proof, limit, withdraw, help", args_hint="[setup|verify|proof|limit|withdraw|help]")
 def timp(ctx, raw_args):
     try:
         args = shlex.split(raw_args)

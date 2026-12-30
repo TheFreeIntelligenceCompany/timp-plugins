@@ -63,9 +63,9 @@ class Bridge(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             proofs = Path(home, ".timp/agent/proofs")
             proofs.mkdir(parents=True)
-            (proofs / "11.json").write_text(json.dumps({"last_receipt": RECEIPT, "pinned_providers": [PIN]}))
-            self.assertIn("0xjob", run(home, "proof", "--owner", "11")[1])
-            self.assertIn("0xjob", run(home, "proof")[1])
+            (proofs / "11-5.json").write_text(json.dumps({"last_receipt": RECEIPT, "pinned_providers": [PIN]}))
+            self.assertIn("0.001281", run(home, "proof", "--owner", "11")[1])
+            self.assertIn("0.001281", run(home, "proof")[1])
             self.assertEqual(run(home, "proof", "--owner", "12")[0], 1)
 
     def test_proof_is_asked_with_the_token(self):
@@ -88,7 +88,7 @@ class Bridge(unittest.TestCase):
 
     def test_withdraw_sends_only_after_the_whole_word_confirm(self):
         old = {"unused_micro_usdc": 2_000_000, "credit_micro_usdc": None}
-        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0,
+        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0, "eth_balance_wei": 0,
                   "other_contracts": [old]}
         calls, to = [], "0x" + "1" * 40
         def fake(*args, **_):
@@ -102,6 +102,53 @@ class Bridge(unittest.TestCase):
                 self.assertEqual(sent, word == ["--confirm"], word)
                 if not word:                       # Money in an older payment contract goes too, so the preview says so.
                     self.assertIn("2.00 USDC", " ".join(said))
+
+    def test_a_new_limit_starts_a_new_proxy_and_the_old_one_finishes(self):
+        """Both adapters: the very next request after a change uses a new proxy, and the old one stays for its answer."""
+        node = f"""
+            const {{ endpoint }} = await import('{(ROOT / 'shared/timp.mjs').as_uri()}');
+            const {{ execFileSync, spawnSync }} = await import('node:child_process');
+            const {{ readFileSync }} = await import('node:fs');
+            const seen = [await endpoint(), await endpoint()];
+            execFileSync('python3', ['{ROOT / 'shared/timp_bridge.py'}', 'limit', '5']);
+            execFileSync('python3', ['{ROOT / 'shared/timp_bridge.py'}', 'limit', '1']);  // Back again is a change too.
+            seen.push(...await Promise.all([endpoint(), endpoint()]), await endpoint());
+            console.log(JSON.stringify(seen.map((at) => at.apiKey)));
+            console.log(readFileSync(process.env.HOME + '/pids', 'utf8').trim().split(/\\s+/).filter((pid) => !spawnSync('ps', ['-p', pid]).status).length);
+            process.exit();"""
+        python = f"""
+import json, os, subprocess, sys, threading
+from pathlib import Path
+source = Path({str(ROOT / 'hermes/route/__init__.py')!r})
+code = source.read_text()                     # Without Hermes' own packages: only the part that starts the proxy.
+names = dict(threading=threading, subprocess=subprocess, sys=sys, os=os, json=json, Path=Path, BRIDGE=source.with_name("timp_bridge.py"))
+exec(code[code.index("_lock ="):code.index("def prepare")], names)
+endpoint = names["endpoint"]
+seen = [endpoint(), endpoint()]
+subprocess.run([sys.executable, names["BRIDGE"], "limit", "5"], stdout=subprocess.DEVNULL)
+subprocess.run([sys.executable, names["BRIDGE"], "limit", "1"], stdout=subprocess.DEVNULL)
+seen += [endpoint(), endpoint(), endpoint()]
+print(json.dumps([at["api_key"] for at in seen]))
+print(sum(not subprocess.run(["ps", "-p", pid], stdout=subprocess.DEVNULL).returncode for pid in Path(os.environ["HOME"], "pids").read_text().split()))"""
+        for command in (["node", "--input-type=module", "-e", node], [sys.executable, "-c", python]):
+            with tempfile.TemporaryDirectory() as home:
+                bin, state = Path(home, "bin"), Path(home, ".timp/agent")
+                bin.mkdir()
+                state.mkdir(parents=True)
+                (bin / "timp").write_text("#!/bin/sh\necho $$ >> $HOME/pids\necho export OPENAI_BASE_URL=http://127.0.0.1:9/v1\nexec sleep 30\n")
+                (bin / "nvattest").write_text("#!/bin/sh\n")
+                for file in bin.iterdir():
+                    file.chmod(0o755)
+                (state / "wallet.key").write_text("x")
+                (state / "config.json").write_text(json.dumps({"wallet": str(state / "wallet.key"), "limit_usd": 1}))
+                done = subprocess.run(command, env={**os.environ, "HOME": home, "PATH": f"{bin}:{os.environ['PATH']}",
+                                                     "PYTHONDONTWRITEBYTECODE": "1"},  # The proxies end a moment after us.
+                                      capture_output=True, text=True, timeout=30)
+                self.assertEqual(done.stdout.count("\n"), 2, done.stderr)
+                keys, alive = (json.loads(line) for line in done.stdout.splitlines())
+                self.assertEqual((keys[0], keys[2], keys[2]), (keys[1], keys[3], keys[4]))
+                self.assertNotEqual(keys[0], keys[2])
+                self.assertEqual(alive, 2)
 
     def test_two_changes_at_once_both_stay(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(bridge, "STATE", Path(home)):
@@ -122,12 +169,12 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|The answer.*?)";?$', text, re.M)}
-        self.assertEqual(len(fixed(js)), 6)
+            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|No TIMP.*?|The answer.*?)";?$', text, re.M)}
+        self.assertEqual(len(fixed(js)), 7)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
-        self.assertEqual(said.strip(), "This would go over your TIMP limit: 0.99 of 1 USD used in 24 hours. Raise it with `/timp limit 2`.")
+        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or held in deposits in 24 hours. To continue, type `/timp limit 2`.")
         manifest = json.loads((ROOT / "openclaw.plugin.json").read_text())["modelCatalog"]["providers"]["timp"]["models"][0]
         self.assertEqual(manifest["id"], bridge.MODEL)
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
@@ -138,17 +185,20 @@ class OneSource(unittest.TestCase):
         code = f"""
             const {{ NOWHERE }} = await import('{(ROOT / 'shared/timp.mjs').as_uri()}');
             const {{ apply }} = await import('{(ROOT / 'dsh/index.js').as_uri()}');
-            let hook, address;
+            let hook, address, skill;
             apply({{ piAiProviders: {{ register: (_, r) => (address = r.baseURL, {{ replace: (r) => (address = r.baseURL) }}) }},
-                on: (_, f) => (hook = f), commands: {{ register() {{}} }}, skills: {{ register() {{}} }} }});
+                on: (_, f) => (hook = f), commands: {{ register() {{}} }}, skills: {{ register: (s) => (skill = s) }} }});
             const llm = {{ stream(o) {{ const used = address; return hook.call(llm, o, async function* () {{ yield {{ type: used }}; }}); }} }};
+            for (const key of ["name", "description", "source", "content"]) if (!skill[key]?.trim) throw new Error("dsh cannot load a skill without " + key);
             const used = [];
             for (let i = 0; i < 2; i++) for await (const chunk of llm.stream({{ provider: 'timp' }})) used.push(chunk.type);
             console.log(JSON.stringify([process.env.NO_PROXY, process.env.no_proxy, NOWHERE, used]));
             process.exit();"""
         with tempfile.TemporaryDirectory() as bin:      # A python3 that answers like the bridge.
             fake = Path(bin, "python3")
-            fake.write_text("""#!/bin/sh\necho '{"base_url": "http://127.0.0.1:5/v1", "api_key": "k"}'\ncat\n""")
+            stamp = json.dumps({"base_url": "http://127.0.0.1:5/v1", "api_key": "k", "config": __file__,
+                                "settings": str(Path(__file__).stat().st_mtime_ns)})
+            fake.write_text(f"#!/bin/sh\necho '{stamp}'\ncat\n")
             fake.chmod(0o755)
             env = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "NO_PROXY": "corp.example"}
             env.pop("no_proxy", None)
