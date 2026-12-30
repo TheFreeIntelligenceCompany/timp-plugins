@@ -182,6 +182,23 @@ class OneSource(unittest.TestCase):
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
         self.assertIn(bridge.MODEL, py)
 
+    def test_openclaw_shows_our_sentence_for_a_refused_payment(self):
+        """With the status 402, OpenClaw says "billing problem". It also replaces functions of the stream after we did."""
+        code = f"""
+            const {{ default: timp }} = await import('{(ROOT / 'openclaw/provider.js').as_uri()}');
+            const error = {{ stopReason: 'error', errorStatus: 402, errorMessage: '402 daily limit of 1000000 micro-USDC reached: 960000 used' }};
+            const inner = {{ async *[Symbol.asyncIterator]() {{ yield {{ type: 'error', error }}; }}, result: async () => error }};
+            const stream = await timp.wrapStreamFn({{ streamFn: () => inner }})();
+            const result = stream.result.bind(stream);
+            stream.result = () => result();
+            for await (const event of stream);
+            const last = await stream.result();
+            console.log(JSON.stringify([last.errorMessage, last.errorStatus ?? null, timp.classifyFailoverReason(last)]));"""
+        run = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=20)
+        text, status, reason = json.loads(run.stdout or "[0,0,0]")
+        self.assertIn("type `openclaw timp limit 2`", str(text), run.stderr)
+        self.assertEqual((status, reason), (None, "format"))
+
     def test_a_prompt_never_goes_to_an_http_proxy(self):
         """HTTP_PROXY must not get requests to 127.0.0.1. dsh must repeat a call that it prepared before the proxy ran."""
         code = f"""

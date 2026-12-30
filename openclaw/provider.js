@@ -22,20 +22,17 @@ function explained(stream) {
 		if (text) Object.assign(message, { errorMessage: text, errorStatus: undefined, errorCode: undefined, errorType: undefined, errorBody: undefined });
 		return message;
 	};
-	return new Proxy(stream, {
-		get(target, key) {
-			if (key === "result") return async () => fix(await target.result());
-			if (key === Symbol.asyncIterator)
-				return async function* () {
-					for await (const event of target) {
-						if (event.type === "error") fix(event.error);
-						yield event;
-					}
-				};
-			const value = Reflect.get(target, key, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
+	// OpenClaw's own wrappers replace these two functions on the stream, so this does the same.
+	const result = stream.result.bind(stream);
+	const events = { [Symbol.asyncIterator]: stream[Symbol.asyncIterator].bind(stream) };
+	stream.result = async () => fix(await result());
+	stream[Symbol.asyncIterator] = async function* () {
+		for await (const event of events) {
+			if (event.type === "error") fix(event.error);
+			yield event;
+		}
+	};
+	return stream;
 }
 
 export default {
