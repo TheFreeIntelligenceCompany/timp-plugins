@@ -254,6 +254,10 @@ def wallet_status(key: Path) -> dict:
     return json.loads(timp("status", "--json", key=key))
 
 
+def paid_in(now: dict) -> int:
+    return sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
+
+
 def status(_args) -> None:
     key = require_ready()
     address = address_of(key)
@@ -271,8 +275,7 @@ def status(_args) -> None:
     if now["active_channels"]:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
         # TIMP reserves the highest price of an answer until the machine settles it, so less is free for a while.
-        held = sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
-        say(f"  Deposit  {usd(held)} paid in for answers, not in the balance.")
+        say(f"  Deposit  {usd(paid_in(now))} paid in for answers, not in the balance.")
         say(f"           {usd(locked)} of it is free now, the rest is used or reserved.")
         say(f"           The unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
@@ -325,6 +328,7 @@ def proof(args) -> None:
     found = [data for data in map(ask_proof, saved("run", args.owner)) if data] + saved("proofs", args.owner)
     data = max(found, key=lambda data: data["last_receipt"].get("timestamp") or 0, default=None)
     if not data:
+        require_ready()
         raise Problem("No answer has come from TIMP in this session.", "Choose the timp model, ask something, then run `/timp proof`.")
     say(json.dumps(data, indent=2) if args.json else proof_text(data, data["last_receipt"]))
 
@@ -387,6 +391,8 @@ def withdraw(args) -> None:
     key = require_ready()
     if not args.value or not ADDRESS.fullmatch(args.value):
         raise Problem(f"{args.value} is not a Base address." if args.value else "Name the Base address that gets the money.", "Run `/timp withdraw 0x...`. It shows a preview first.")
+    if args.value.lower() == address_of(key).lower():
+        raise Problem("That is the address of the TIMP wallet itself.", "Run `/timp withdraw 0x...` with the address of another wallet.")
     now = wallet_status(key)
     # Deposits in an older payment contract come back too.
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"] + sum(
@@ -403,9 +409,9 @@ def withdraw(args) -> None:
         if back:
             say(f"  Plus     up to {usd(back)} from old deposits")
         say(f"  To       {args.value}")
-        if now["total_remaining_micro_usdc"]:
-            say(f"  Stays    {usd(now['total_remaining_micro_usdc'])} in a deposit. Withdraw again after")
-            say("           it ends, at most 2 hours from now")
+        if now["active_channels"]:
+            say(f"  Stays    up to {usd(paid_in(now))} in deposits. Withdraw again after")
+            say("           they end, at most 2 hours from now")
         say(f"  Stays    {eth(now['eth_balance_wei'])}. To move it, import the key file into a wallet app:")
         say(f"           {key}")
         return say(f"\nNext: to send it, run\n/timp withdraw {args.value} --confirm")

@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { AssistantMessageEventStream, streamSimple } from "@oh-my-pi/pi-ai";
-import { COMMANDS, CONTEXT, COST, DESCRIPTION, MAX_TOKENS, MODEL, NOWHERE, command, endpoint, relay } from "../shared/timp.mjs";
+import { CONTEXT, COST, DESCRIPTION, MAX_TOKENS, MODEL, NOWHERE, command, complete, endpoint, relay } from "../shared/timp.mjs";
 
 export default function (pi: ExtensionAPI) {
 	pi.registerProvider("timp", {
@@ -23,7 +23,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.registerCommand("timp", {
 		description: DESCRIPTION,
-		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.startsWith(prefix) && c !== prefix).map((c) => ({ value: c, label: c })),
+		getArgumentCompletions: complete,
 		handler: async (line, ctx) => {
 			if (line.trim() === "setup") ctx.ui.notify("Setting up TIMP. The first time takes 2 to 3 minutes...", "info");
 			const { text } = await command(line);

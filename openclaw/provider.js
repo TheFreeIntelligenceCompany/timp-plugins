@@ -5,6 +5,10 @@ const model = {
 	compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens" },
 };
 
+// `/timp` exists only in chats that go through the gateway. Elsewhere it would go to the model as a question.
+const inGateway = process.argv.includes("gateway");
+const local = (text) => (inGateway ? text : text.replaceAll("`/timp", "`openclaw timp"));
+
 export default {
 	id: "timp",
 	label: "TIMP (private)",
@@ -23,11 +27,13 @@ export default {
 	resolveDynamicModel: ({ modelId }) =>
 		modelId === MODEL ? { ...model, provider: "timp", api: "openai-completions", baseUrl: NOWHERE } : undefined,
 	// OpenClaw calls this before each request. The proxy starts with the first one.
-	prepareRuntimeAuthV2: () => endpoint(),
+	prepareRuntimeAuthV2: () => endpoint().catch((error) => {
+		throw new Error(local(error.message));
+	}),
 	// Each request is a payment. OpenClaw does not repeat a "format" failure, so only the user asks again.
 	classifyFailoverReason: ({ errorMessage }) => (explain(errorMessage) === errorMessage ? undefined : "format"),
 	formatUserFacingError: ({ errorMessage }) => {
 		const text = explain(errorMessage);
-		return text === errorMessage ? undefined : text; // Undefined keeps OpenClaw's own wording.
+		return text === errorMessage ? undefined : local(text); // Undefined keeps OpenClaw's own wording.
 	},
 };

@@ -75,7 +75,19 @@ export function command(line = "", inHarness = true) {
 	});
 }
 
-export const COMMANDS = ["setup", "status", "verify", "proof", "limit", "withdraw", "help"];
+const COMMANDS = {
+	setup: "install the verifier, make or find your wallet",
+	status: "is it ready, balance, next step",
+	verify: "check the machines, free",
+	proof: "who answered last, what was checked, the cost",
+	limit: "show or change the most to spend in 24 hours",
+	withdraw: "send your USDC to an address, preview first",
+	help: "all commands",
+};
+
+/** The menu of Pi and OMP after "/timp ". */
+export const complete = (prefix) =>
+	Object.entries(COMMANDS).filter(([c]) => c.startsWith(prefix) && c !== prefix).map(([c, description]) => ({ value: c, label: c, description }));
 
 /** TIMP's money errors, as one plain sentence with the thing to do. Keep the same as in hermes/route/__init__.py. */
 export function explain(message = "") {

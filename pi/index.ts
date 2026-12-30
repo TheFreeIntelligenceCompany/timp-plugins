@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { Text } from "@earendil-works/pi-tui";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
-import { COMMANDS, CONTEXT, COST, DESCRIPTION, MAX_TOKENS, MODEL, NOWHERE, command, endpoint, relay } from "../shared/timp.mjs";
+import { CONTEXT, COST, DESCRIPTION, MAX_TOKENS, MODEL, NOWHERE, command, complete, endpoint, relay } from "../shared/timp.mjs";
 
 export default function (pi: ExtensionAPI) {
 	const api = openAICompletionsApi();
@@ -31,15 +31,17 @@ export default function (pi: ExtensionAPI) {
 		streamSimple: (m, context, options) => explained(api.streamSimple(m, context, options)),
 	});
 
-	pi.registerEntryRenderer("timp", (entry) => new Text(String(entry.data), 1, 0));
+	// Pi does not show the command that you typed, so the first line does.
+	pi.registerEntryRenderer<{ line: string; text: string }>("timp", (entry, _, theme) =>
+		new Text(`${theme.fg("dim", `/timp ${entry.data?.line ?? ""}`.trim())}\n${entry.data?.text ?? ""}`, 1, 0));
 	pi.registerCommand("timp", {
 		description: DESCRIPTION,
-		getArgumentCompletions: (prefix) => COMMANDS.filter((c) => c.startsWith(prefix) && c !== prefix).map((c) => ({ value: c, label: c })),
+		getArgumentCompletions: complete,
 		handler: async (line, ctx) => {
 			if (line.trim() === "setup") ctx.ui.notify("Setting up TIMP. The first time takes 2 to 3 minutes...", "info");
 			const result = await command(line);
 			// An entry stays in the chat and is not sent to the model. A notification disappears with the next one.
-			if (ctx.mode === "tui") pi.appendEntry("timp", result.text);
+			if (ctx.mode === "tui") pi.appendEntry("timp", { line, text: result.text });
 			else if (ctx.hasUI) ctx.ui.notify(result.text, result.ok ? "info" : "warning");
 			else process.stderr.write(`${result.text}\n`);
 		},

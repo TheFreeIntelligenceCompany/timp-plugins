@@ -88,12 +88,12 @@ class Bridge(unittest.TestCase):
 
     def test_withdraw_sends_only_after_the_whole_word_confirm(self):
         old = {"unused_micro_usdc": 2_000_000, "credit_micro_usdc": None}
-        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0, "eth_balance_wei": 0,
+        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0, "eth_balance_wei": 0, "active_channels": [],
                   "other_contracts": [old]}
-        calls, to = [], "0x" + "1" * 40
+        calls, to, own = [], "0x" + "1" * 40, "0x" + "A" * 40
         def fake(*args, **_):
             calls.append(args)
-            return json.dumps(status) if args[0] == "status" else ""
+            return json.dumps(status) if args[0] == "status" else own if args[0] == "key" else ""
         with mock.patch.multiple(bridge, timp=fake, require_ready=lambda: "key", say=lambda text="": said.append(text)):
             for word in ([], ["--c"], ["--confirm"]):
                 said = []
@@ -102,6 +102,8 @@ class Bridge(unittest.TestCase):
                 self.assertEqual(sent, word == ["--confirm"], word)
                 if not word:                       # Money in an older payment contract goes too, so the preview says so.
                     self.assertIn("2.00 USDC", " ".join(said))
+            self.assertEqual(bridge.main(["withdraw", own.lower(), "--confirm"]), 1)
+            self.assertNotIn(("withdraw", own.lower()), calls)
 
     def test_a_new_limit_starts_a_new_proxy_and_the_old_one_finishes(self):
         """Both adapters: the very next request after a change uses a new proxy, and the old one stays for its answer."""
