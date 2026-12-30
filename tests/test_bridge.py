@@ -88,12 +88,12 @@ class Bridge(unittest.TestCase):
 
     def test_withdraw_sends_only_after_the_whole_word_confirm(self):
         old = {"unused_micro_usdc": 2_000_000, "credit_micro_usdc": None}
-        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0, "eth_balance_wei": 0,
+        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0, "eth_balance_wei": 0, "active_channels": [],
                   "other_contracts": [old]}
-        calls, to = [], "0x" + "1" * 40
+        calls, to, own = [], "0x" + "1" * 40, "0x" + "A" * 40
         def fake(*args, **_):
             calls.append(args)
-            return json.dumps(status) if args[0] == "status" else ""
+            return json.dumps(status) if args[0] == "status" else own if args[0] == "key" else ""
         with mock.patch.multiple(bridge, timp=fake, require_ready=lambda: "key", say=lambda text="": said.append(text)):
             for word in ([], ["--c"], ["--confirm"]):
                 said = []
@@ -102,6 +102,8 @@ class Bridge(unittest.TestCase):
                 self.assertEqual(sent, word == ["--confirm"], word)
                 if not word:                       # Money in an older payment contract goes too, so the preview says so.
                     self.assertIn("2.00 USDC", " ".join(said))
+            self.assertEqual(bridge.main(["withdraw", own.lower(), "--confirm"]), 1)
+            self.assertNotIn(("withdraw", own.lower()), calls)
 
     def test_a_new_limit_starts_a_new_proxy_and_the_old_one_finishes(self):
         """Both adapters: the very next request after a change uses a new proxy, and the old one stays for its answer."""
@@ -169,16 +171,61 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|No TIMP.*?|The answer.*?)";?$', text, re.M)}
+            return {s.replace("\\`", "`") for s in re.findall(r'"((?:The|All|Your|No) (?:TIMP(?! proxy)|message) .*?\.)"', text)}
         self.assertEqual(len(fixed(js)), 7)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
-        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or held in deposits in 24 hours. To continue, type `/timp limit 2`.")
+        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or set aside in 24 hours. To continue, type `/timp limit 5`.")
         manifest = json.loads((ROOT / "openclaw.plugin.json").read_text())["modelCatalog"]["providers"]["timp"]["models"][0]
         self.assertEqual(manifest["id"], bridge.MODEL)
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
         self.assertIn(bridge.MODEL, py)
+
+    def test_hermes_does_not_continue_a_broken_answer(self):
+        """Hermes buys the rest of a broken answer by itself, unless the stream ends as a complete one."""
+        source = (ROOT / "hermes/route/__init__.py").read_text()
+        broken = type("TransportError", (Exception,), {})
+        httpx = mock.Mock(SyncByteStream=type("S", (), {}), AsyncByteStream=type("A", (), {}), TransportError=broken)
+        space = {"httpx": httpx, "json": json, "explain": lambda body: "CUT"}
+        exec(source[source.index("BROKEN = "):source.index("def final(")], space)
+        text = b'data: {"id": "1", "choices": [{"delta": {"content": "Hi"}}]}\n\n'
+        done, error = b"data: [DONE]\n\n", b'data: {"error": {"message": "job 0x"}}\n\n'
+
+        def stream(*parts):
+            for part in parts:
+                if part is broken:
+                    raise part()
+                yield part
+
+        def read(*parts):
+            return b"".join(space["Once"](stream(*parts)))
+        self.assertEqual(read(text[:9], text[9:] + done), text + done)     # A complete answer passes unchanged.
+        self.assertIn(b"empty answer", read(b'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\n' + done))
+        for end in ((), (broken,), (error,), (text[:20],)):
+            self.assertTrue(read(text, *end).startswith(text), end)
+            self.assertIn(b'CUT"}, "finish_reason": "stop"', read(text, *end), end)
+            self.assertTrue(read(text, *end).endswith(done), end)
+            self.assertIn(b"timp_refused", read(*end), end)
+
+    def test_openclaw_shows_our_sentence_for_a_refused_payment(self):
+        """With the status 402, OpenClaw says "billing problem". It also replaces functions of the stream after we did."""
+        code = f"""
+            const {{ default: timp }} = await import('{(ROOT / 'openclaw/provider.js').as_uri()}');
+            const error = {{ stopReason: 'error', errorStatus: 402, errorMessage: '402 daily limit of 1000000 micro-USDC reached: 960000 used' }};
+            const inner = {{ async *[Symbol.asyncIterator]() {{ yield {{ type: 'error', error }}; }}, result: async () => error }};
+            const stream = await timp.wrapStreamFn({{ streamFn: () => inner }})();
+            const result = stream.result.bind(stream);
+            stream.result = () => result();
+            for await (const event of stream);
+            const last = await stream.result();
+            console.log(JSON.stringify([last.errorMessage, last.errorStatus ?? null, timp.classifyFailoverReason(last),
+                ['terminated', 'fetch failed', 'Stream ended without finish_reason', 'read ECONNRESET'].map((errorMessage) => timp.classifyFailoverReason({{ errorMessage }}))]));"""
+        run = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=20)
+        text, status, reason, broken = json.loads(run.stdout or "[0,0,0,0]")
+        self.assertEqual(broken, ["format"] * 4)       # After a broken connection, a repeated request could be a second payment.
+        self.assertIn("type `openclaw timp limit 5`", str(text), run.stderr)
+        self.assertEqual((status, reason), (None, "format"))
 
     def test_a_prompt_never_goes_to_an_http_proxy(self):
         """HTTP_PROXY must not get requests to 127.0.0.1. dsh must repeat a call that it prepared before the proxy ran."""

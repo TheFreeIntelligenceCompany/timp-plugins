@@ -91,7 +91,7 @@ omp config set retry.fallbackChains \
 '{"default":[],"smol":[],"tiny":[],"commit":[]}'
 ```
 
-Then start `omp`.
+Then start `omp`, type `/timp setup`, send the money to the address that it shows, and ask something.
 
 ### OpenClaw
 
@@ -113,7 +113,17 @@ openclaw config set agents.defaults.model.fallbacks '[]'
 
 An agent that has its own `model.fallbacks` in `agents.entries` needs the same.
 
-If you set `agents.defaults.utilityModel`, change it to the same model: OpenClaw sends titles and recaps there. Then restart the gateway, and type `/new`: an older chat keeps the model that it had.
+If you set `agents.defaults.utilityModel`, change it to the same model: OpenClaw sends titles and recaps there. Then set up in the same terminal. It takes 2 to 3 minutes and ends with your wallet address. Send the money there.
+
+```sh
+openclaw timp setup
+```
+
+```sh
+openclaw gateway restart
+```
+
+In the chat, type `/new` and ask something. An older chat keeps the model that it had.
 
 `/timp` works in chats that go through the gateway, and only for the owner. `withdraw` works only in a terminal. In a terminal, and with `openclaw tui --local`, use `openclaw timp`.
 
@@ -159,8 +169,9 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 
 ## Money
 
-- The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. If you already have a Typo wallet, setup uses that one, and shows its path.
+- The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. On a new computer, put it in the same place before you run setup. If you already have a Typo wallet, setup uses that one, and shows its path.
 - To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs. Less than 0.01 USDC waits until you withdraw.
+- Each answer holds its highest price, 0.02 to 0.07 USD in our tests, until the machine settles it for the real price, often 0.001. That took up to 40 minutes. With the limit of 1 USD, an agent can make about 40 requests in that time. For longer work, use `/timp limit 5`.
 - The wallet is a file of yours, and your agent's shell can read your files. Keep in it only what you plan to spend.
 
 ## Update
@@ -191,10 +202,11 @@ Type `/timp`. Its last line is the next step.
 |---|---|
 | TIMP is not set up | `/timp setup` |
 | too little USDC, or no ETH | Send it on Base to the address in `/timp` |
-| TIMP limit reached | `/timp limit` with a higher number |
+| TIMP limit reached, or held for recent answers | `/timp limit` with a higher number. Deposits hold the limit for at most 2 hours, and what you spent counts for 24 hours |
+| cannot reach the Base blockchain | Check your internet connection |
 | No TIMP machine can be used now | `/timp verify` shows why. If no machine passes, update this plugin: it holds the list of accepted software |
 | all machines are busy | Wait a minute and ask again |
-| the answer did not arrive complete | Ask again. The agent does not repeat it by itself, because each request is a payment |
+| the answer was cut off | Ask again. The agent does not repeat it by itself, because each request is a payment |
 | the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |
 
 The model reads text only, not images.

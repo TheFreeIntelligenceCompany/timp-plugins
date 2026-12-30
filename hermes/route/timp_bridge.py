@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
+import io
 import fcntl
 import hashlib
 import json
@@ -23,6 +25,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import urllib.request
@@ -154,6 +157,8 @@ def timp(*args: str, key: Path | None = None, timeout: float = 180, codes: tuple
         raise Problem("The network did not answer in time.", "Try again in a minute.")
     if done.returncode not in codes or not (done.stdout or done.returncode == 0):
         lines = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()
+        if "connection to the blockchain node failed" in lines[-1]:
+            raise Problem("This computer cannot reach the Base blockchain.", "Check your internet connection, then try again.")
         raise Problem(re.sub(r"^(timp: )?error: ", "", lines[-1]))
     return done.stdout
 
@@ -254,31 +259,50 @@ def wallet_status(key: Path) -> dict:
     return json.loads(timp("status", "--json", key=key))
 
 
+def higher(limit: float) -> int:
+    """A limit to suggest: enough for a day of work with an agent, and at least twice the old one."""
+    return min(1000, max(5, round(2 * limit)))
+
+
+def used_today(key: Path, chain: int) -> int:
+    """What TIMP counts for the limit: the price of each answer, or its highest price while that is not known."""
+    rows = csv.DictReader(io.StringIO(timp("export", "--rpc-url", "http://127.0.0.1:1", key=key)))   # Without the chain: fast.
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
+    return sum(int(row["charge"] or row["ceiling"]) for row in rows
+               if row["time"] > since and row["status"] != "expired" and row["chain_id"] == str(chain))
+
+
+def paid_in(now: dict) -> int:
+    return sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
+
+
 def status(_args) -> None:
     key = require_ready()
     address = address_of(key)
     try:
         now = wallet_status(key)
     except Problem as exc:
-        raise Problem(f"Cannot read the balance of {address}: {exc}", "Run `/timp` again in a minute.")
+        raise Problem(f"Cannot read the balance of {address}. {exc}", exc.next or "Run `/timp` again in a minute.")
     locked = now["total_remaining_micro_usdc"]
     usdc, wei, limit = now["usdc_balance_micro"], now["eth_balance_wei"], limit_usd()
     funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
     # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
-    say("TIMP needs money" if need else "TIMP is ready")
+    room = max([limit * 1e6 - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"] if deposit["model"] == MODEL])
+    left = min(room, limit * 1e6 - used_today(key, now["chain_id"]))
+    full = left < 80_000                     # One request of an agent can reserve 0.07 USD.
+    say("TIMP needs money" if need else "TIMP is ready, but too little of your limit is left" if full else "TIMP is ready")
     say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")
     if now["active_channels"]:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
         # TIMP reserves the highest price of an answer until the machine settles it, so less is free for a while.
-        held = sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
-        say(f"  Deposit  {usd(held)} paid in for answers, not in the balance.")
-        say(f"           {usd(locked)} of it is free now, the rest is used or reserved.")
-        say(f"           The unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
+        say(f"  Deposit  {usd(paid_in(now))} set aside for answers, not in the balance.")
+        say(f"           {usd(locked)} of it can be spent now, the rest is used or reserved.")
+        say(f"           What is left goes back to the wallet after {last // 3600} h {last % 3600 // 60:02d} min")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
     if back >= 10_000:                       # TIMP leaves less than a cent until a withdrawal.
         say(f"  Coming   {usd(back)} from old deposits, with your next question")
-    say(f"  Limit    {limit:g} USD in 24 hours, deposits included")
+    say(f"  Limit    {limit:g} USD in 24 hours, {max(0, left / 1e6):.2f} USD of it is left")
     say("  Price    0.30 USD per million tokens in, 1.20 out.")
     say("           A short question in a new chat costs less than 0.01 USD")
     say(f"  Wallet   {address} on Base")
@@ -288,6 +312,9 @@ def status(_args) -> None:
         say(f"      to {address}")
         say("      An exchange can send both. Choose the Base network.")
         say("      Then run /timp again.")
+    elif full:
+        say(f"Next: run /timp limit {higher(limit)}, or wait. Each answer holds its highest price")
+        say("      for a while, at most 2 hours. What you spent counts for 24 hours.")
     elif outdated():
         say("Next: run /timp setup to update the verifier.")
     else:
@@ -325,7 +352,8 @@ def proof(args) -> None:
     found = [data for data in map(ask_proof, saved("run", args.owner)) if data] + saved("proofs", args.owner)
     data = max(found, key=lambda data: data["last_receipt"].get("timestamp") or 0, default=None)
     if not data:
-        raise Problem("No answer has come from TIMP in this session.", "Choose the timp model, ask something, then run `/timp proof`.")
+        require_ready()
+        raise Problem("No answer has come from TIMP in this session.", "Choose TIMP with /model, ask something, then run `/timp proof`.")
     say(json.dumps(data, indent=2) if args.json else proof_text(data, data["last_receipt"]))
 
 
@@ -361,18 +389,21 @@ def verify(_args) -> None:
     good = [row for row in rows if row[-1].strip() == "ok"]
     say(f"{len(good)} of {len(rows)} machine{'s' * (len(rows) != 1)} passed. This check is free")
     for row in rows:
-        say(f"  {'passed' if row in good else 'FAILED'}  {short(row[1])}" + ("" if row in good else f"\n          {row[-1]}"))
+        say(f"  {'passed' if row in good else 'FAILED'}  {short(row[1])}" + ("" if row in good else "\n" + textwrap.fill(row[-1].replace("failed: ", "", 1), 78, initial_indent=" " * 10, subsequent_indent=" " * 10)))
+    if good:
+        say("The operator of a machine that passed cannot read your chat.")
     say("Checked: Intel TDX signature, exact software, NVIDIA GPU report, price")
     say("\nThe only software that passes, by SHA-256:")
     for image in sorted(set(re.findall(r"image: \S*/(\S+@sha256:[0-9a-f]{64})", Path(clean_env()["TIMP_MARKET_POLICY"]).read_text()))):
         say("  " + image.replace("@sha256:", "\n    "))
     if not good:
-        raise Problem("No machine can be used now.", "Update this plugin, then try again. No money was spent.")
+        raise Problem("No machine can be used now. No money was spent.",
+                      "Update this plugin, then try again." if rows else "Try again later. No machine offers this model.")
 
 
 def limit(args) -> None:
     if args.value is None:
-        return say(f"The limit is {limit_usd():g} USD in 24 hours. To change it: /timp limit 5")
+        return say(f"The limit is {limit_usd():g} USD in 24 hours. To change it: /timp limit {higher(limit_usd())}")
     try:
         value = round(float(args.value.lstrip("$")), 2)
     except ValueError:
@@ -387,6 +418,8 @@ def withdraw(args) -> None:
     key = require_ready()
     if not args.value or not ADDRESS.fullmatch(args.value):
         raise Problem(f"{args.value} is not a Base address." if args.value else "Name the Base address that gets the money.", "Run `/timp withdraw 0x...`. It shows a preview first.")
+    if args.value.lower() == address_of(key).lower():
+        raise Problem("That is the address of the TIMP wallet itself.", "Run `/timp withdraw 0x...` with the address of another wallet.")
     now = wallet_status(key)
     # Deposits in an older payment contract come back too.
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"] + sum(
@@ -403,9 +436,9 @@ def withdraw(args) -> None:
         if back:
             say(f"  Plus     up to {usd(back)} from old deposits")
         say(f"  To       {args.value}")
-        if now["total_remaining_micro_usdc"]:
-            say(f"  Stays    {usd(now['total_remaining_micro_usdc'])} in a deposit. Withdraw again after")
-            say("           it ends, at most 2 hours from now")
+        if now["active_channels"]:
+            say(f"  Stays    up to {usd(paid_in(now))} in deposits. Withdraw again after")
+            say("           they end, at most 2 hours from now")
         say(f"  Stays    {eth(now['eth_balance_wei'])}. To move it, import the key file into a wallet app:")
         say(f"           {key}")
         return say(f"\nNext: to send it, run\n/timp withdraw {args.value} --confirm")
@@ -525,7 +558,7 @@ def main(argv: list[str]) -> int:
         args = parser.parse_args(argv)
         # The agents start `proxy` themselves, with --owner. Its output holds the token of the proxy.
         if args.command not in commands or (args.command == "proxy" and not args.owner):
-            raise Problem(f"There is no /timp {args.command}.", "See /timp help.")
+            raise Problem(f"There is no /timp {args.command}.", "Run /timp for the status, or /timp help for all commands.")
         commands[args.command](args)
         return 0
     except Problem as exc:

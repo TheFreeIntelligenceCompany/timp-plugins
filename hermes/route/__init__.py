@@ -72,26 +72,92 @@ def explain(body):
     except (ValueError, KeyError, TypeError):
         message = "TIMP could not pay for this request."
     if "exceeds configured budget" in message:
-        return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`."
+        return "Your TIMP limit is too low for this message. Raise it with `/timp limit 5`."
     # These errors name a job, and TIMP may already have paid for it.
     if "is busy" in message:
         return "All TIMP machines are busy. Wait a minute and ask again."
     if "job 0x" in message or "streaming inference failed" in message:
-        return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one."
+        return "The TIMP answer was cut off, and you may have paid for it. If you ask again, you pay for a new answer."
     daily = re.search(r"daily limit of (\d+) micro-USDC reached: (\d+) used", message)
     if daily:
         limit, used = (int(micro) / 1e6 for micro in daily.groups())
-        return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or held in deposits in 24 hours. "
-                f"To continue, type `/timp limit {min(1000, max(1, math.ceil(used + limit)))}`.")
+        return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or set aside in 24 hours. "
+                f"To continue, type `/timp limit {min(1000, max(5, math.ceil(used + limit)))}`.")
     if "USDC balance" in message:
-        return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
+        return "Your message was not sent, because the TIMP wallet has too little USDC. Run `/timp` to see how much to add, and where."
     if "may still be locked" in message:
-        return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return."
+        return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how."
     if re.search(r"no (\w+ )*provider (offers|available)", message):
         return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why."
     if "no ETH" in message:
         return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some."
     return f"{message}. Run `/timp`."
+
+
+BROKEN = explain('{"error": {"message": "job 0x"}}')
+
+
+class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """An answer that Hermes does not buy twice. After a broken stream, Hermes repeats the request, or asks for the rest,
+    and each request is a payment. So a broken answer that has text ends normally, with our sentence as its last line.
+    Without text it ends with our error. Only a break inside a tool call that follows text still makes Hermes ask again."""
+
+    def __init__(self, stream):
+        self.stream, self.rest, self.last, self.reason = stream, b"", {}, None
+        self.text = self.tool = self.done = False
+
+    def pass_on(self, part):
+        *events, self.rest = (self.rest + part).split(b"\n\n")
+        return b"".join(self.event(event) for event in events if not self.done)
+
+    def event(self, event):
+        if event == b"data: [DONE]":
+            if self.reason == "stop" and not self.text and not self.tool:
+                return self.end("TIMP sent an empty answer. If you ask again, you pay for a new one.")
+            self.done = True
+        elif event.startswith(b"data: {"):
+            data = json.loads(event[6:])
+            if data.get("error"):
+                return self.end(explain(event[6:].decode()))
+            self.last = data
+            for choice in data.get("choices") or []:
+                delta = choice.get("delta") or {}
+                self.text |= bool(delta.get("content"))
+                self.tool |= bool(delta.get("tool_calls"))
+                self.reason = choice.get("finish_reason") or self.reason
+        return event + b"\n\n"
+
+    def end(self, sentence=BROKEN):
+        """Nothing after a complete answer. TIMP ends an answer with [DONE] and then closes the connection."""
+        if self.done:
+            return b""
+        self.done = True
+        if self.text and not self.tool:
+            last = {"index": 0, "delta": {"content": f"\n\n{sentence}"}, "finish_reason": "stop"}
+            return f"data: {json.dumps({**self.last, 'choices': [last]})}\n\ndata: [DONE]\n\n".encode()
+        return f"data: {json.dumps({'error': {'message': sentence, 'code': 'timp_refused'}})}\n\n".encode()
+
+    def __iter__(self):
+        try:
+            for part in self.stream:
+                yield self.pass_on(part)
+        except httpx.TransportError:
+            pass
+        yield self.end()
+
+    async def __aiter__(self):
+        try:
+            async for part in self.stream:
+                yield self.pass_on(part)
+        except httpx.TransportError:
+            pass
+        yield self.end()
+
+    def close(self):
+        self.stream.close()
+
+    async def aclose(self):
+        await self.stream.aclose()
 
 
 def final(response):
@@ -101,17 +167,33 @@ def final(response):
 
 class Local(httpx.HTTPTransport):
     def handle_request(self, request):
-        response = prepare(request, endpoint()) or super().handle_request(request)
-        if final(response):
-            response = refusal(request, explain(response.read()))
+        response = prepare(request, endpoint())
+        if response:
+            return response
+        try:
+            response = super().handle_request(request)
+            if final(response):
+                return refusal(request, explain(response.read()))
+        except httpx.TransportError:
+            return refusal(request, BROKEN)
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            response.stream = Once(response.stream)
         return response
 
 
 class AsyncLocal(httpx.AsyncHTTPTransport):
     async def handle_async_request(self, request):
-        response = prepare(request, await asyncio.to_thread(endpoint)) or await super().handle_async_request(request)
-        if final(response):
-            response = refusal(request, explain(await response.aread()))
+        response = prepare(request, await asyncio.to_thread(endpoint))
+        if response:
+            return response
+        try:
+            response = await super().handle_async_request(request)
+            if final(response):
+                return refusal(request, explain(await response.aread()))
+        except httpx.TransportError:
+            return refusal(request, BROKEN)
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            response.stream = Once(response.stream)
         return response
 
 

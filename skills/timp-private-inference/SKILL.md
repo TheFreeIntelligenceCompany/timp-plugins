@@ -1,7 +1,7 @@
 ---
 name: timp-private-inference
 user-invocable: false
-description: Set up, use, check or fix TIMP private inference (the `timp` model provider). Use when the user asks whether their chat is private, how to pay for or fund TIMP, what a TIMP error means, or how to switch to a private model.
+description: Read this before you answer any question about whether this chat is private, or about TIMP, its wallet, cost or errors. With the `timp` model provider, a chat runs on a verified machine whose operator cannot read it. The skill says what is private, what is not, and how to set up, pay for, check and fix TIMP.
 ---
 
 # TIMP private inference

@@ -75,35 +75,55 @@ export function command(line = "", inHarness = true) {
 	});
 }
 
-export const COMMANDS = ["setup", "status", "verify", "proof", "limit", "withdraw", "help"];
+const COMMANDS = {
+	setup: "install the verifier, make or find your wallet",
+	status: "is it ready, balance, next step",
+	verify: "check the machines, free",
+	proof: "who answered last, what was checked, the cost",
+	limit: "show or change the most to spend in 24 hours",
+	withdraw: "send your USDC to an address, preview first",
+	help: "all commands",
+};
+
+/** The menu of Pi and OMP after "/timp ". */
+export const complete = (prefix) =>
+	Object.entries(COMMANDS).filter(([c]) => c.startsWith(prefix) && c !== prefix).map(([c, description]) => ({ value: c, label: c, description }));
+
+const CUT_OFF = "The TIMP answer was cut off, and you may have paid for it. If you ask again, you pay for a new answer.";
 
 /** TIMP's money errors, as one plain sentence with the thing to do. Keep the same as in hermes/route/__init__.py. */
 export function explain(message = "") {
 	const daily = message.match(/daily limit of (\d+) micro-USDC reached: (\d+) used/);
 	if (daily) {
 		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
-		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or held in deposits in 24 hours. To continue, type \`/timp limit ${Math.min(1000, Math.max(1, Math.ceil(used + limit)))}\`.`;
+		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or set aside in 24 hours. To continue, type \`/timp limit ${Math.min(1000, Math.max(5, Math.ceil(used + limit)))}\`.`;
 	}
-	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`.";
+	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 5`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
 	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
-	if (message.includes("job 0x") || message.includes("streaming inference failed"))
-		return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one.";
-	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
+	if (message.includes("job 0x") || message.includes("streaming inference failed")) return CUT_OFF;
+	if (message.includes("USDC balance")) return "Your message was not sent, because the TIMP wallet has too little USDC. Run `/timp` to see how much to add, and where.";
 	if (message.includes("may still be locked"))
-		return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return.";
+		return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how.";
 	if (/no (\w+ )*provider (offers|available)/.test(message))
 		return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why.";
 	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";
-	return message;
+	// Agents repeat a request by themselves after a broken connection. Here each request is a payment.
+	const broken = /without finish_reason|stream (ended|stalled|closed)|terminated|socket|ECONN|connection (error|closed|reset|lost)|other side closed|fetch failed|network error|did not get a response|timed? ?out|premature/i;
+	return broken.test(message) && !/\bTIMP\b/.test(message) ? CUT_OFF : message;
 }
 
 /** Send every event of `inner` to `outer`, both pi-ai event streams, with errors explained. */
 export async function relay(inner, outer) {
-	for await (const event of inner) {
+	for await (let event of inner) {
+		// OMP repeats a request after an empty answer, and that one is paid for too.
+		if (event.type === "done" && event.reason === "stop" && !event.message.content.some((part) => part.type === "toolCall" || part.text?.trim()))
+			event = { type: "error", reason: "error", error: { ...event.message, stopReason: "error", errorMessage: "TIMP sent an empty answer. If you ask again, you pay for a new one." } };
 		if (event.type === "error") {
 			const text = explain(event.error.errorMessage);
-			if (text !== event.error.errorMessage) event.error.errorStatus = undefined; // OMP repeats a request by its status.
+			// OMP decides by these fields whether to repeat a request.
+			if (text !== event.error.errorMessage)
+				Object.assign(event.error, { errorStatus: undefined, errorId: undefined, errorClassificationMessage: undefined });
 			event.error.errorMessage = text;
 		}
 		outer.push(event);

@@ -33,7 +33,10 @@ export function apply(ctx) {
 		}
 		for await (const chunk of next()) {
 			const failure = chunk.type === "finish" && chunk.reason?.failure;
-			yield failure ? { ...chunk, reason: { ...chunk.reason, failure: { ...failure, message: explain(failure.message) } } } : chunk;
+			const message = failure && explain(failure.message);
+			// For the code QUOTA, dsh shows "Request quota exhausted" in place of our sentence.
+			const code = /\bTIMP\b/.test(message) ? "TIMP" : failure?.code;
+			yield failure ? { ...chunk, reason: { ...chunk.reason, failure: { ...failure, code, message } } } : chunk;
 		}
 	});
 	ctx.commands.register({
