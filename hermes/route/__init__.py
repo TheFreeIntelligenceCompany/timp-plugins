@@ -58,6 +58,8 @@ def explain(body):
         message = json.loads(body)["error"]["message"]
     except (ValueError, KeyError, TypeError):
         message = "TIMP could not pay for this request."
+    if "exceeds configured budget" in message:
+        return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`."
     # These errors name a job, and TIMP may already have paid for it.
     if "is busy" in message:
         return "All TIMP machines are busy. Wait a minute and ask again."

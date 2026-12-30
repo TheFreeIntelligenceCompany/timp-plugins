@@ -122,8 +122,8 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|The answer.*?)";?$', text, re.M)}
-        self.assertEqual(len(fixed(js)), 5)
+            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|The answer.*?)";?$', text, re.M)}
+        self.assertEqual(len(fixed(js)), 6)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout

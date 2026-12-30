@@ -71,6 +71,7 @@ export function explain(message = "") {
 		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
 		return `This would go over your TIMP limit: ${used.toFixed(2)} of ${limit} USD used in 24 hours. Raise it with \`/timp limit ${Math.max(1, limit * 2)}\`.`;
 	}
+	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
 	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
 	if (message.includes("job 0x") || message.includes("streaming inference failed"))

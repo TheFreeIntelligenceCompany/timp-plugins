@@ -65,6 +65,7 @@ Reading the code did not show these. Running it did.
 | All | The skill name `timp` collided with other skills | It is now `timp-private-inference` |
 | Pi, OMP, OpenClaw | With `HTTP_PROXY` set, the prompt went through that proxy, unencrypted, on its way to `127.0.0.1` | `shared/timp.mjs` exempts `127.0.0.1`. A logging proxy then saw only encrypted lookups at the blockchain, Intel and NVIDIA |
 | dsh | It chooses the address before it calls the plugin, so the first call went to the placeholder address, failed, and was sent again | The plugin starts such a call again itself. The placeholder is now a closed port on this computer |
+| Hermes, OpenClaw, dsh | When a paid answer got lost, they repeated the request by themselves: 9, 7 and 7 requests, each one possibly a new payment | Those errors now end the turn with one plain sentence. Measured again with the same stand-in proxy: 1 request for the chat |
 
 ## What the UX review found
 
