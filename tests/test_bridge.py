@@ -171,12 +171,12 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|No TIMP.*?|The answer.*?)";?$', text, re.M)}
+            return {s.replace("\\`", "`") for s in re.findall(r'"((?:The|All|Your|No) (?:TIMP|message) .*?\.)"', text)}
         self.assertEqual(len(fixed(js)), 7)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
-        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or held in deposits in 24 hours. To continue, type `/timp limit 2`.")
+        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or set aside in 24 hours. To continue, type `/timp limit 5`.")
         manifest = json.loads((ROOT / "openclaw.plugin.json").read_text())["modelCatalog"]["providers"]["timp"]["models"][0]
         self.assertEqual(manifest["id"], bridge.MODEL)
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)

@@ -31,7 +31,7 @@ export default function (pi: ExtensionAPI) {
 			if (line.trim() === "setup") ctx.ui.notify("Setting up TIMP. The first time takes 2 to 3 minutes...", "info");
 			const { text } = await command(line);
 			// Shown in the chat for the user, and left out of what the model gets.
-			if (ctx.hasUI) pi.sendMessage({ customType: "timp", content: text, display: true, excludeFromContext: true } as any);
+			if (ctx.hasUI) pi.sendMessage({ customType: "timp", content: `${`/timp ${line}`.trim()}\n\n${text}`, display: true, excludeFromContext: true } as any);
 			else process.stderr.write(`${text}\n`);
 		},
 	});

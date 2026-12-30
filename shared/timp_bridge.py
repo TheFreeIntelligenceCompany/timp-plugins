@@ -299,13 +299,13 @@ def status(_args) -> None:
     if now["active_channels"]:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
         # TIMP reserves the highest price of an answer until the machine settles it, so less is free for a while.
-        say(f"  Deposit  {usd(paid_in(now))} paid in for answers, not in the balance.")
-        say(f"           {usd(locked)} of it is free now, the rest is used or reserved.")
-        say(f"           The unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
+        say(f"  Deposit  {usd(paid_in(now))} set aside for answers, not in the balance.")
+        say(f"           {usd(locked)} of it can be spent now, the rest is used or reserved.")
+        say(f"           What is left goes back to the wallet after {last // 3600} h {last % 3600 // 60:02d} min")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
     if back >= 10_000:                       # TIMP leaves less than a cent until a withdrawal.
         say(f"  Coming   {usd(back)} from old deposits, with your next question")
-    say(f"  Limit    {limit:g} USD in 24 hours, deposits included")
+    say(f"  Limit    {limit:g} USD in 24 hours, {max(0, left / 1e6):.2f} USD of it is left")
     say("  Price    0.30 USD per million tokens in, 1.20 out.")
     say("           A short question in a new chat costs less than 0.01 USD")
     say(f"  Wallet   {address} on Base")
@@ -356,7 +356,7 @@ def proof(args) -> None:
     data = max(found, key=lambda data: data["last_receipt"].get("timestamp") or 0, default=None)
     if not data:
         require_ready()
-        raise Problem("No answer has come from TIMP in this session.", "Choose the timp model, ask something, then run `/timp proof`.")
+        raise Problem("No answer has come from TIMP in this session.", "Choose TIMP with /model, ask something, then run `/timp proof`.")
     say(json.dumps(data, indent=2) if args.json else proof_text(data, data["last_receipt"]))
 
 
@@ -393,12 +393,15 @@ def verify(_args) -> None:
     say(f"{len(good)} of {len(rows)} machine{'s' * (len(rows) != 1)} passed. This check is free")
     for row in rows:
         say(f"  {'passed' if row in good else 'FAILED'}  {short(row[1])}" + ("" if row in good else "\n" + textwrap.fill(row[-1].replace("failed: ", "", 1), 78, initial_indent=" " * 10, subsequent_indent=" " * 10)))
+    if good:
+        say("The operator of a machine that passed cannot read your chat.")
     say("Checked: Intel TDX signature, exact software, NVIDIA GPU report, price")
     say("\nThe only software that passes, by SHA-256:")
     for image in sorted(set(re.findall(r"image: \S*/(\S+@sha256:[0-9a-f]{64})", Path(clean_env()["TIMP_MARKET_POLICY"]).read_text()))):
         say("  " + image.replace("@sha256:", "\n    "))
     if not good:
-        raise Problem("No machine can be used now.", "Update this plugin, then try again. No money was spent.")
+        raise Problem("No machine can be used now. No money was spent.",
+                      "Update this plugin, then try again." if rows else "Try again later. No machine offers this model.")
 
 
 def limit(args) -> None:
@@ -558,7 +561,7 @@ def main(argv: list[str]) -> int:
         args = parser.parse_args(argv)
         # The agents start `proxy` themselves, with --owner. Its output holds the token of the proxy.
         if args.command not in commands or (args.command == "proxy" and not args.owner):
-            raise Problem(f"There is no /timp {args.command}.", "See /timp help.")
+            raise Problem(f"There is no /timp {args.command}.", "Run /timp for the status, or /timp help for all commands.")
         commands[args.command](args)
         return 0
     except Problem as exc:

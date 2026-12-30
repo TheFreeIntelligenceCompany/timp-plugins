@@ -72,19 +72,19 @@ def explain(body):
     except (ValueError, KeyError, TypeError):
         message = "TIMP could not pay for this request."
     if "exceeds configured budget" in message:
-        return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`."
+        return "Your TIMP limit is too low for this message. Raise it with `/timp limit 5`."
     # These errors name a job, and TIMP may already have paid for it.
     if "is busy" in message:
         return "All TIMP machines are busy. Wait a minute and ask again."
     if "job 0x" in message or "streaming inference failed" in message:
-        return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one."
+        return "The TIMP answer was cut off, and you may have paid for it. If you ask again, you pay for a new answer."
     daily = re.search(r"daily limit of (\d+) micro-USDC reached: (\d+) used", message)
     if daily:
         limit, used = (int(micro) / 1e6 for micro in daily.groups())
-        return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or held in deposits in 24 hours. "
-                f"To continue, type `/timp limit {min(1000, max(1, math.ceil(used + limit)))}`.")
+        return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or set aside in 24 hours. "
+                f"To continue, type `/timp limit {min(1000, max(5, math.ceil(used + limit)))}`.")
     if "USDC balance" in message:
-        return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
+        return "Your message was not sent, because the TIMP wallet has too little USDC. Run `/timp` to see how much to add, and where."
     if "may still be locked" in message:
         return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how."
     if re.search(r"no (\w+ )*provider (offers|available)", message):

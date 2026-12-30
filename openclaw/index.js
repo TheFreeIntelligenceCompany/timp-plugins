@@ -25,7 +25,7 @@ export default definePluginEntry({
 			requiredScopes: ["operator.admin"], // The wallet belongs to the owner. OpenClaw refuses everyone else in a chat.
 			// A messaging account can be taken over, so a chat cannot send the money away.
 			handler: async ({ args }) => ({
-				text: /(^|\s)withdraw(\s|$)/.test(args ?? "") ? "In a terminal, run: openclaw timp withdraw 0x..." : (await command(args)).text,
+				text: /(^|\s)withdraw(\s|$)/.test(args ?? "") ? `In a terminal, run: openclaw timp withdraw ${args.match(/\b0x[0-9a-fA-F]{40}\b/)?.[0] ?? "0x..."}` : (await command(args)).text,
 			}),
 		});
 	},

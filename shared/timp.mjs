@@ -89,27 +89,28 @@ const COMMANDS = {
 export const complete = (prefix) =>
 	Object.entries(COMMANDS).filter(([c]) => c.startsWith(prefix) && c !== prefix).map(([c, description]) => ({ value: c, label: c, description }));
 
+const CUT_OFF = "The TIMP answer was cut off, and you may have paid for it. If you ask again, you pay for a new answer.";
+
 /** TIMP's money errors, as one plain sentence with the thing to do. Keep the same as in hermes/route/__init__.py. */
 export function explain(message = "") {
 	const daily = message.match(/daily limit of (\d+) micro-USDC reached: (\d+) used/);
 	if (daily) {
 		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
-		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or held in deposits in 24 hours. To continue, type \`/timp limit ${Math.min(1000, Math.max(1, Math.ceil(used + limit)))}\`.`;
+		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or set aside in 24 hours. To continue, type \`/timp limit ${Math.min(1000, Math.max(5, Math.ceil(used + limit)))}\`.`;
 	}
-	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`.";
+	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 5`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
 	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
-	// Agents repeat a request by themselves after a broken connection. Here each request is a payment.
-	const broken = /finish_reason|stream ended|terminated|socket|ECONN|connection (error|closed|reset|lost)|fetch failed|network|timed? ?out|premature/i;
-	if (message.includes("job 0x") || message.includes("streaming inference failed") || broken.test(message))
-		return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one.";
-	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
+	if (message.includes("job 0x") || message.includes("streaming inference failed")) return CUT_OFF;
+	if (message.includes("USDC balance")) return "Your message was not sent, because the TIMP wallet has too little USDC. Run `/timp` to see how much to add, and where.";
 	if (message.includes("may still be locked"))
 		return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how.";
 	if (/no (\w+ )*provider (offers|available)/.test(message))
 		return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why.";
 	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";
-	return message;
+	// Agents repeat a request by themselves after a broken connection. Here each request is a payment.
+	const broken = /finish_reason|stream ended|terminated|socket|ECONN|connection (error|closed|reset|lost)|fetch failed|network error|timed? ?out|premature/i;
+	return broken.test(message) && !/\bTIMP\b/.test(message) ? CUT_OFF : message;
 }
 
 /** Send every event of `inner` to `outer`, both pi-ai event streams, with errors explained. */
