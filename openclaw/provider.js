@@ -9,6 +9,35 @@ const model = {
 const inGateway = process.argv.includes("gateway");
 const local = (text) => (inGateway ? text : text.replaceAll("`/timp", "`openclaw timp"));
 
+/** Our sentence for an error of TIMP. Each one names TIMP. */
+const ours = (message) => {
+	const text = explain(message);
+	return /\bTIMP\b/.test(text) ? local(text) : undefined;
+};
+
+/** The same stream, with errors in our words. With the status 402, OpenClaw would say "billing problem with the account". */
+function explained(stream) {
+	const fix = (message) => {
+		const text = message?.stopReason === "error" && ours(message.errorMessage);
+		if (text) Object.assign(message, { errorMessage: text, errorStatus: undefined, errorCode: undefined, errorType: undefined, errorBody: undefined });
+		return message;
+	};
+	return new Proxy(stream, {
+		get(target, key) {
+			if (key === "result") return async () => fix(await target.result());
+			if (key === Symbol.asyncIterator)
+				return async function* () {
+					for await (const event of target) {
+						if (event.type === "error") fix(event.error);
+						yield event;
+					}
+				};
+			const value = Reflect.get(target, key, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
 export default {
 	id: "timp",
 	label: "TIMP (private)",
@@ -30,10 +59,11 @@ export default {
 	prepareRuntimeAuthV2: () => endpoint().catch((error) => {
 		throw new Error(local(error.message));
 	}),
+	wrapStreamFn: ({ streamFn }) => streamFn && Object.assign(
+		async (...args) => explained(await streamFn(...args)),
+		{ preservesGenericCompatibility: true },
+	),
 	// Each request is a payment. OpenClaw does not repeat a "format" failure, so only the user asks again.
-	classifyFailoverReason: ({ errorMessage }) => (explain(errorMessage) === errorMessage ? undefined : "format"),
-	formatUserFacingError: ({ errorMessage }) => {
-		const text = explain(errorMessage);
-		return text === errorMessage ? undefined : local(text); // Undefined keeps OpenClaw's own wording.
-	},
+	classifyFailoverReason: ({ errorMessage }) => (ours(errorMessage) ? "format" : undefined),
+	formatUserFacingError: ({ errorMessage }) => ours(errorMessage), // Undefined keeps OpenClaw's own wording.
 };
