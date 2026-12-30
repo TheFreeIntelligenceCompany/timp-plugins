@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
+import io
 import fcntl
 import hashlib
 import json
@@ -262,6 +264,17 @@ def higher(limit: float) -> int:
     return min(1000, max(5, round(2 * limit)))
 
 
+def used_today(key: Path) -> int:
+    """What TIMP counts for the limit: the price of each answer, or its highest price while that is not known."""
+    try:
+        text = timp("export", "--rpc-url", "http://127.0.0.1:1", key=key)   # Without the chain: fast.
+    except Problem:
+        return 0                             # No answer yet.
+    rows = csv.DictReader(io.StringIO(text))
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
+    return sum(int(row["charge"] or row["ceiling"]) for row in rows if row["time"] > since and row["status"] != "expired")
+
+
 def paid_in(now: dict) -> int:
     return sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
 
@@ -278,9 +291,10 @@ def status(_args) -> None:
     funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
     # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
-    # One request of an agent can reserve 0.07 USD. TIMP itself counts all of the last 24 hours, so it can refuse earlier.
-    full = limit * 1e6 - paid_in(now) + locked < 80_000
-    say("TIMP needs money" if need else "TIMP is ready, but your limit is almost used up" if full else "TIMP is ready")
+    room = max([limit * 1e6 - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"]])
+    left = min(room, limit * 1e6 - used_today(key))
+    full = left < 80_000                     # One request of an agent can reserve 0.07 USD.
+    say("TIMP needs money" if need else "TIMP is ready, but too little of your limit is left" if full else "TIMP is ready")
     say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")
     if now["active_channels"]:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
@@ -303,7 +317,7 @@ def status(_args) -> None:
         say("      Then run /timp again.")
     elif full:
         say(f"Next: run /timp limit {higher(limit)}, or wait. Each answer holds its highest price")
-        say("      until the machine settles it, often within an hour.")
+        say("      for a while, at most 2 hours. What you spent counts for 24 hours.")
     elif outdated():
         say("Next: run /timp setup to update the verifier.")
     else:

@@ -99,11 +99,13 @@ export function explain(message = "") {
 	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
 	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
-	if (message.includes("job 0x") || message.includes("streaming inference failed"))
+	// Agents repeat a request by themselves after a broken connection. Here each request is a payment.
+	const broken = /finish_reason|stream ended|terminated|socket|ECONN|connection (error|closed|reset|lost)|fetch failed|network|timed? ?out|premature/i;
+	if (message.includes("job 0x") || message.includes("streaming inference failed") || broken.test(message))
 		return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one.";
 	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
 	if (message.includes("may still be locked"))
-		return "Your TIMP limit is held for recent answers until the machine settles them, often within an hour. Wait, or raise it: `/timp limit` shows how.";
+		return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how.";
 	if (/no (\w+ )*provider (offers|available)/.test(message))
 		return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why.";
 	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";

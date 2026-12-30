@@ -6,7 +6,7 @@ const model = {
 };
 
 // `/timp` exists only in chats that go through the gateway. Elsewhere it would go to the model as a question.
-const inGateway = process.argv.includes("gateway");
+const inGateway = process.argv[2] === "gateway";
 const local = (text) => (inGateway ? text : text.replaceAll("`/timp", "`openclaw timp"));
 
 /** Our sentence for an error of TIMP. Each one names TIMP. */

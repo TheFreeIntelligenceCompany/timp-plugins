@@ -192,7 +192,7 @@ Type `/timp`. Its last line is the next step.
 |---|---|
 | TIMP is not set up | `/timp setup` |
 | too little USDC, or no ETH | Send it on Base to the address in `/timp` |
-| TIMP limit reached, or held for recent answers | `/timp limit` with a higher number, or wait up to an hour |
+| TIMP limit reached, or held for recent answers | `/timp limit` with a higher number. Deposits hold the limit for at most 2 hours, and what you spent counts for 24 hours |
 | cannot reach the Base blockchain | Check your internet connection |
 | No TIMP machine can be used now | `/timp verify` shows why. If no machine passes, update this plugin: it holds the list of accepted software |
 | all machines are busy | Wait a minute and ask again |

@@ -86,12 +86,43 @@ def explain(body):
     if "USDC balance" in message:
         return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
     if "may still be locked" in message:
-        return "Your TIMP limit is held for recent answers until the machine settles them, often within an hour. Wait, or raise it: `/timp limit` shows how."
+        return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how."
     if re.search(r"no (\w+ )*provider (offers|available)", message):
         return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why."
     if "no ETH" in message:
         return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some."
     return f"{message}. Run `/timp`."
+
+
+BROKEN = explain('{"error": {"message": "job 0x"}}')
+
+
+class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """An answer whose connection can break. Hermes repeats a broken request up to twice, and each one is a payment,
+    so it gets our error as the last event of the stream."""
+    EVENT = f"\n\ndata: {json.dumps({'error': {'message': BROKEN, 'code': 'timp_refused'}})}\n\n".encode()
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def __iter__(self):
+        try:
+            yield from self.stream
+        except httpx.TransportError:
+            yield self.EVENT
+
+    async def __aiter__(self):
+        try:
+            async for part in self.stream:
+                yield part
+        except httpx.TransportError:
+            yield self.EVENT
+
+    def close(self):
+        self.stream.close()
+
+    async def aclose(self):
+        await self.stream.aclose()
 
 
 def final(response):
@@ -101,17 +132,31 @@ def final(response):
 
 class Local(httpx.HTTPTransport):
     def handle_request(self, request):
-        response = prepare(request, endpoint()) or super().handle_request(request)
-        if final(response):
-            response = refusal(request, explain(response.read()))
+        response = prepare(request, endpoint())
+        if response:
+            return response
+        try:
+            response = super().handle_request(request)
+            if final(response):
+                return refusal(request, explain(response.read()))
+        except httpx.TransportError:
+            return refusal(request, BROKEN)
+        response.stream = Once(response.stream)
         return response
 
 
 class AsyncLocal(httpx.AsyncHTTPTransport):
     async def handle_async_request(self, request):
-        response = prepare(request, await asyncio.to_thread(endpoint)) or await super().handle_async_request(request)
-        if final(response):
-            response = refusal(request, explain(await response.aread()))
+        response = prepare(request, await asyncio.to_thread(endpoint))
+        if response:
+            return response
+        try:
+            response = await super().handle_async_request(request)
+            if final(response):
+                return refusal(request, explain(await response.aread()))
+        except httpx.TransportError:
+            return refusal(request, BROKEN)
+        response.stream = Once(response.stream)
         return response
 
 
