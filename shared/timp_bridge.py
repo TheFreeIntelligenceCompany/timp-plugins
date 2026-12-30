@@ -277,7 +277,7 @@ def status(_args) -> None:
         say(f"  Coming   {usd(back)} from old deposits, with your next question")
     say(f"  Limit    {limit:g} USD in 24 hours, deposits included")
     say("  Price    0.30 USD per million tokens in, 1.20 out.")
-    say("           A short question costs less than 0.01 USD")
+    say("           A short question in a new chat costs less than 0.01")
     say(f"  Wallet   {address} on Base")
     say()
     if need:
@@ -430,13 +430,13 @@ def proxy(args) -> None:
 
     Prints one JSON line: {"base_url", "api_key", "config", "settings"} or {"error", "next"}. The port is one that the child
     itself has bound, read from its own output, so another program cannot pose as the proxy.
-    "config" and "settings" are the settings file and its text: if they differ later, start a new proxy."""
+    "config" is the settings file and "settings" the time of its last change: if that differs later, start a new proxy."""
     key = require_ready()
     token = secrets.token_urlsafe(32)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     log = os.open(STATE / "proxy.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     file = STATE / "config.json"
-    settings = file.read_text()              # Read before the limit, so that no later change is missed.
+    settings = str(file.stat().st_mtime_ns)  # Read before the limit, so that no later change is missed.
     usd_limit = f"{limit_usd():.6f}"
     child = subprocess.Popen(
         [str(timp_bin()), "up", "--host", "127.0.0.1", "--port", "0", "--private-key-file", str(key),
@@ -473,7 +473,7 @@ def proxy(args) -> None:
         # The harness compares the settings before each request, and then starts a new proxy.
         # This one gets no new requests. An answer that is on its way is paid for, so let it finish.
         with contextlib.suppress(OSError):
-            while file.read_text() == settings:
+            while str(file.stat().st_mtime_ns) == settings:
                 time.sleep(1)
         time.sleep(DRAIN_SECONDS)
         stop()

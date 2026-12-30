@@ -111,6 +111,7 @@ class Bridge(unittest.TestCase):
             const {{ readFileSync }} = await import('node:fs');
             const seen = [await endpoint(), await endpoint()];
             execFileSync('python3', ['{ROOT / 'shared/timp_bridge.py'}', 'limit', '5']);
+            execFileSync('python3', ['{ROOT / 'shared/timp_bridge.py'}', 'limit', '1']);  // Back again is a change too.
             seen.push(...await Promise.all([endpoint(), endpoint()]), await endpoint());
             console.log(JSON.stringify(seen.map((at) => at.apiKey)));
             console.log(readFileSync(process.env.HOME + '/pids', 'utf8').trim().split(/\\s+/).filter((pid) => !spawnSync('ps', ['-p', pid]).status).length);
@@ -125,6 +126,7 @@ exec(code[code.index("_lock ="):code.index("def prepare")], names)
 endpoint = names["endpoint"]
 seen = [endpoint(), endpoint()]
 subprocess.run([sys.executable, names["BRIDGE"], "limit", "5"], stdout=subprocess.DEVNULL)
+subprocess.run([sys.executable, names["BRIDGE"], "limit", "1"], stdout=subprocess.DEVNULL)
 seen += [endpoint(), endpoint(), endpoint()]
 print(json.dumps([at["api_key"] for at in seen]))
 print(sum(not subprocess.run(["ps", "-p", pid], stdout=subprocess.DEVNULL).returncode for pid in Path(os.environ["HOME"], "pids").read_text().split()))"""
@@ -138,7 +140,7 @@ print(sum(not subprocess.run(["ps", "-p", pid], stdout=subprocess.DEVNULL).retur
                 for file in bin.iterdir():
                     file.chmod(0o755)
                 (state / "wallet.key").write_text("x")
-                (state / "config.json").write_text(json.dumps({"wallet": str(state / "wallet.key")}))
+                (state / "config.json").write_text(json.dumps({"wallet": str(state / "wallet.key"), "limit_usd": 1}))
                 done = subprocess.run(command, env={**os.environ, "HOME": home, "PATH": f"{bin}:{os.environ['PATH']}",
                                                      "PYTHONDONTWRITEBYTECODE": "1"},  # The proxies end a moment after us.
                                       capture_output=True, text=True, timeout=30)
@@ -194,7 +196,9 @@ class OneSource(unittest.TestCase):
             process.exit();"""
         with tempfile.TemporaryDirectory() as bin:      # A python3 that answers like the bridge.
             fake = Path(bin, "python3")
-            fake.write_text("""#!/bin/sh\necho '{"base_url": "http://127.0.0.1:5/v1", "api_key": "k", "config": "/dev/null", "settings": ""}'\ncat\n""")
+            stamp = json.dumps({"base_url": "http://127.0.0.1:5/v1", "api_key": "k", "config": __file__,
+                                "settings": str(Path(__file__).stat().st_mtime_ns)})
+            fake.write_text(f"#!/bin/sh\necho '{stamp}'\ncat\n")
             fake.chmod(0o755)
             env = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "NO_PROXY": "corp.example"}
             env.pop("no_proxy", None)

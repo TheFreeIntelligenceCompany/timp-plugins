@@ -1,6 +1,6 @@
 // The JavaScript half of timp_bridge.py: starts the proxy on first use and runs the /timp commands.
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const MODEL = "Jaython/Qwen4-35B-A3B-FP8-Uncensored";
@@ -29,7 +29,7 @@ export async function endpoint() {
 	try {
 		const { child, answer } = await mine;
 		// After a change of the limit, the old proxy finishes its answers and gets no new requests.
-		if (child.exitCode === null && child.signalCode === null && readFileSync(answer.config, "utf8") === answer.settings)
+		if (child.exitCode === null && child.signalCode === null && String(statSync(answer.config, { bigint: true, throwIfNoEntry: false })?.mtimeNs) === answer.settings)
 			return { baseUrl: answer.base_url, apiKey: answer.api_key };
 	} catch (error) {
 		forget();

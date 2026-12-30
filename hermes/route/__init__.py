@@ -24,12 +24,19 @@ _replaced = []     # Proxies that finish an answer after a setting changed. Clos
 _proxy = None      # (process, {"base_url", "api_key"}). Its stdin closes when Hermes ends, however it ends.
 
 
+def _changed(at):
+    try:
+        return str(os.stat(at["config"]).st_mtime_ns) != at["settings"]
+    except OSError:
+        return True    # The new proxy says what is wrong.
+
+
 def endpoint():
     """The running proxy of this process, or {"error", "next"}."""
     global _proxy
     with _lock:
         _replaced[:] = [old for old in _replaced if old.poll() is None]
-        if _proxy and _proxy[0].poll() is None and Path(_proxy[1]["config"]).read_text() != _proxy[1]["settings"]:
+        if _proxy and _proxy[0].poll() is None and _changed(_proxy[1]):
             _replaced.append(_proxy[0])
             _proxy = None
         if _proxy is None or _proxy[0].poll() is not None:
