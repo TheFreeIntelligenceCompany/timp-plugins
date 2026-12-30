@@ -129,7 +129,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-121: Keep the wallet safe and move it
 
 - **Who:** B, C
-- **Result:** Setup prints the path of the key file and says to keep it. A new computer needs that file, and `~/.timp/wallet.db` for deposits that are still open.
+- **Result:** Setup prints the path of the key file and says to keep it. A new computer needs that file, with `~/.timp/wallet.db` and `~/.timp/reader.key` for deposits that are still open.
 - **Checked:** Setup in a new home folder with only the key file uses that wallet
 
 ### STORY-122: Use several windows or agents with one wallet

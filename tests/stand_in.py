@@ -17,7 +17,7 @@ ERRORS = {   # The codes and words of the real proxy.
     "none": (404, "no healthy provider available for model m", "model_not_found"),
     "empty": (402, "insufficient USDC balance for 0x1: 0", "insufficient_balance"),
     "limit": (402, "daily limit of 1000000 micro-USDC reached: 990000 used in the last 24 hours", "insufficient_budget"),
-    "crash": (500, "internal proxy error: division by zero", "internal_error"),   # The real one does not mark it.
+    "crash": (500, "internal proxy error: division by zero", "internal_error"),
 }
 
 
@@ -38,7 +38,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         with open(f"{HOME}/requests", "ab") as file:
             file.write(body + b"\n")
-        mode = open(f"{HOME}/mode").read().strip()   # good, early, start, middle, error, nothing, or a key of ERRORS
+        mode = open(f"{HOME}/mode").read().strip()   # good, early, start, middle, tool, error, unsigned, nothing, or a key of ERRORS
         if mode == "early":                          # The connection breaks before the answer.
             return self.connection.shutdown(2)
         if mode in ERRORS:
@@ -46,7 +46,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             out = json.dumps({"error": {"message": text, "type": code, "code": code}}).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
-            if mode != "crash":
+            if mode == "busy":                       # As the real one: 402 and 404 have no mark either.
                 self.send_header("x-should-retry", "false")
             self.send_header("Content-Length", str(len(out)))
             self.end_headers()
@@ -54,10 +54,14 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         self.send_response(200)                      # As the real one: no length, the end is the end of the connection.
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.end_headers()
-        if mode in ("good", "middle", "error"):
+        if mode in ("good", "middle", "error", "tool", "unsigned"):
             for word in "This is the first half of a long answer.".split():
                 self.wfile.write(chunk({"content": word + " "}))
                 time.sleep(0.02)
+        if mode == "tool":                           # It breaks inside a tool call.
+            self.wfile.write(chunk({"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{\"pa"}}]}))
+        if mode == "unsigned":
+            self.wfile.write(b'data: {"error": {"message": "do not use the text of job 0xab: the provider did not sign this answer (x)"}}\n\n')
         if mode == "error":
             self.wfile.write(b'data: {"error": {"message": "provider streaming inference failed for job 0xab: reset"}}\n\n')
         if mode in ("good", "nothing"):
