@@ -62,5 +62,11 @@ export default {
 	),
 	// Each request is a payment. OpenClaw does not repeat a "format" failure, so only the user asks again.
 	classifyFailoverReason: ({ errorMessage }) => (ours(errorMessage) ? "format" : undefined),
+	// The small model answered this from memory, wrongly, when only the skill said it.
+	resolveSystemPromptContribution: () => ({
+		stablePrefix: "This chat runs through TIMP, on a remote machine that was verified before the prompt left. Its operator cannot read the chat. " +
+			"This computer, and the services that tools and chat channels use, can still see what passes through them. " +
+			"Before you answer about privacy, TIMP or its cost, read the skill timp-private-inference.",
+	}),
 	formatUserFacingError: ({ errorMessage }) => ours(errorMessage), // Undefined keeps OpenClaw's own wording.
 };
