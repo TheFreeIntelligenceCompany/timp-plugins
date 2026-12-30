@@ -118,7 +118,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B
 - **Result:** Automatic after about 2 hours, the next time TIMP runs.
-- **Checked:** Not yet seen live with these plugins
+- **Checked:** Live: 0.68 USDC in ended deposits returned with the next message
 
 ### STORY-120: Take all money out and leave
 
