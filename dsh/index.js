@@ -15,6 +15,7 @@ const route = {
 		compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens" },
 	}],
 	streamIdleTimeoutMs: 600_000,
+	retryPolicy: { mode: "normal", maxRetries: 0 }, // Each request is a payment, so only the user repeats one.
 };
 
 export function apply(ctx) {

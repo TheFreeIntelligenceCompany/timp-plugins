@@ -58,6 +58,11 @@ def explain(body):
         message = json.loads(body)["error"]["message"]
     except (ValueError, KeyError, TypeError):
         message = "TIMP could not pay for this request."
+    # These errors name a job, and TIMP may already have paid for it.
+    if "is busy" in message:
+        return "All TIMP machines are busy. Wait a minute and ask again."
+    if "job 0x" in message or "streaming inference failed" in message:
+        return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one."
     daily = re.search(r"daily limit of (\d+) micro-USDC reached: (\d+) used", message)
     if daily:
         limit, used = (int(micro) / 1e6 for micro in daily.groups())
@@ -72,10 +77,15 @@ def explain(body):
     return f"{message}. Run `/timp`."
 
 
+def final(response):
+    """True if Hermes must not repeat the request by itself: money is missing, or it may already be paid."""
+    return response.status_code == 402 or response.headers.get("x-should-retry") == "false"
+
+
 class Local(httpx.HTTPTransport):
     def handle_request(self, request):
         response = prepare(request, endpoint()) or super().handle_request(request)
-        if response.status_code == 402:
+        if final(response):
             response = refusal(request, explain(response.read()))
         return response
 
@@ -83,7 +93,7 @@ class Local(httpx.HTTPTransport):
 class AsyncLocal(httpx.AsyncHTTPTransport):
     async def handle_async_request(self, request):
         response = prepare(request, await asyncio.to_thread(endpoint)) or await super().handle_async_request(request)
-        if response.status_code == 402:
+        if final(response):
             response = refusal(request, explain(await response.aread()))
         return response
 

@@ -14,7 +14,7 @@ One repository, five agents:
 
 ## Start
 
-You need a Mac with Apple silicon or Linux on x86-64, Python 3.9 or later, and git. For money you need 1 to 5 USDC and about 0.0005 ETH, both on Base. All five agents share one wallet, so you set up once.
+You need a Mac with Apple silicon or Linux on x86-64, Python 3.9 or later, curl and git. For money you need 1 to 5 USDC and about 0.0005 ETH, both on Base. All five agents share one wallet, so you set up once.
 
 1. Install the plugin for your agent, below.
 2. Type `/timp setup`. The first time takes 2 to 3 minutes. It ends with your wallet address.
@@ -22,7 +22,7 @@ You need a Mac with Apple silicon or Linux on x86-64, Python 3.9 or later, and g
 4. Ask something. The first answer can take a minute.
 5. Type `/timp proof` to see which machine answered, what was checked, and what it cost.
 
-The model is `Jaython/Qwen4-35B-A3B-FP8-Uncensored`: an open-weight Qwen model with 35 billion parameters, tuned to refuse less. It costs 0.30 USD per million input tokens, 0.06 cached, and 1.20 output. In our test runs one short answer cost 0.0002 to 0.004 USD.
+The model is `Jaython/Qwen4-35B-A3B-FP8-Uncensored`: an open-weight Qwen model with 35 billion parameters, tuned to refuse less. It costs 0.30 USD per million input tokens, 0.06 cached, and 1.20 output. The plugin refuses a machine that asks more than 1.20 for any of them. In our test runs one short answer cost 0.0002 to 0.004 USD.
 
 ### Hermes
 
@@ -46,7 +46,7 @@ If Hermes was already running, quit it and stop its background service:
 hermes gateway stop
 ```
 
-Then start `hermes`.
+Then start `hermes`, in a new chat.
 
 ### Pi
 
@@ -72,6 +72,13 @@ omp config set modelRoles \
 "{\"default\":\"$M\",\"smol\":\"$M\",\"tiny\":\"$M\",\"commit\":\"$M\"}"
 ```
 
+When a request fails, OMP tries other providers for these roles. Turn that off, so that nothing private goes there:
+
+```sh
+omp config set retry.fallbackChains \
+'{"default":[],"smol":[],"tiny":[],"commit":[]}'
+```
+
 Then start `omp`.
 
 ### OpenClaw
@@ -84,9 +91,9 @@ openclaw plugins install git:github.com/TheFreeIntelligenceCompany/timp-plugins
 openclaw config set agents.defaults.model.primary timp/Jaython/Qwen4-35B-A3B-FP8-Uncensored
 ```
 
-If you set `agents.defaults.utilityModel`, change it to the same model: OpenClaw sends titles and recaps there. Then restart the gateway.
+If you set `agents.defaults.utilityModel`, change it to the same model: OpenClaw sends titles and recaps there. Then restart the gateway, and type `/new`: an older chat keeps the model that it had.
 
-`/timp` works in chats that go through the gateway, and only for the owner. In a terminal, and with `openclaw tui --local`, use `openclaw timp`.
+`/timp` works in chats that go through the gateway, and only for the owner. `withdraw` works only in a terminal. In a terminal, and with `openclaw tui --local`, use `openclaw timp`.
 
 ### DeepSeek Harness
 
@@ -103,7 +110,7 @@ Add this to `~/.dsh/profiles/web/cordis.patch.yml`, in place of `[]`:
     model: Jaython/Qwen4-35B-A3B-FP8-Uncensored
 ```
 
-Then start `dsh web`. The plugin also keeps titles, reports and translations on the model of their own chat; by default dsh sends them to DeepSeek when it can. The result of `/timp` is one line. Click it to open the rest.
+Then start `dsh web` and make a new session: an older one keeps the model that it had. This computer also needs `pnpm`, which dsh uses to install plugins. The plugin also keeps titles, reports and translations on the model of their own chat; by default dsh sends them to DeepSeek when it can. The result of `/timp` is one line. Click it to open the rest.
 
 ## Commands
 
@@ -134,14 +141,22 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 
 ## Update
 
-Run the install command again, then `/timp setup`. Restart the agent; for Hermes that is `hermes gateway stop`.
+| Agent | Command |
+|---|---|
+| Hermes | `hermes plugins update timp`, then `hermes gateway stop` |
+| Pi | `pi update git:github.com/TheFreeIntelligenceCompany/timp-plugins` |
+| OMP | the install command again |
+| OpenClaw | `openclaw plugins update timp`, then restart the gateway |
+| DeepSeek Harness | `dsh plugin --profile web update timp-plugins` |
+
+Then restart the agent and type `/timp setup`.
 
 ## Leave
 
 1. Wait 2 hours after your last answer, so that the deposit ends.
 2. Type `/timp withdraw 0x...` and check the preview. Add `--confirm` to send. It sends all USDC, and takes back ended deposits first.
 3. The rest of the ETH stays in the wallet. To move it, import the key file into any wallet app.
-4. Choose another default model, and remove the plugin with your agent's own command, such as `hermes plugins uninstall timp` or `pi remove`.
+4. Choose another default model, and remove the plugin with your agent's own command, such as `hermes plugins uninstall timp` or `pi remove git:github.com/TheFreeIntelligenceCompany/timp-plugins`.
 5. When the wallet is empty, you can delete `~/.timp`, `~/.timp-demo` (the verifier), `~/.local/bin/timp` and `~/.local/bin/nvattest`.
 
 ## Problems
@@ -154,6 +169,7 @@ Type `/timp`. Its last line is the next step.
 | too little USDC, or no ETH | Send it on Base to the address in `/timp` |
 | over your TIMP limit | `/timp limit` with a higher number |
 | all machines are busy | Wait a minute and ask again |
+| the answer did not arrive complete | Ask again. The agent does not repeat it by itself, because each request is a payment |
 | the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |
 
 The model reads text only, not images.

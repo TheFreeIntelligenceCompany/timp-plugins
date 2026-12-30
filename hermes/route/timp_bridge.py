@@ -10,6 +10,8 @@ passes on the wallet key itself: `timp` gets the path of the key file.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -40,6 +42,7 @@ INSTALLER_SHA256 = "31d46eb59e4d69e1ee2f9b6366b5c576955d64c741432c14109389423ed1
 INSTALLER = ("https://raw.githubusercontent.com/TheFreeIntelligenceCompany/"
              f"tee-inference-marketplace-protocol/{TIMP_COMMIT}/install.sh")
 DEFAULT_LIMIT_USD = 1.0
+MAX_PRICE_USD = "1.20"                    # per million tokens. A machine that asks more is refused.
 MIN_ETH_WEI = 10**13                      # about 5 deposits at December 2026 prices
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 
@@ -72,6 +75,14 @@ def save_private(path: Path, text: str) -> None:
     with os.fdopen(handle, "w") as out:
         out.write(text)
     os.replace(name, path)
+
+
+def change_config(**changes) -> None:
+    """Two commands at the same time must not undo each other, so a limit that was lowered stays low."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(STATE / "config.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        save_private(STATE / "config.json", json.dumps({**config(), **changes}, indent=2) + "\n")
 
 
 def limit_usd() -> float:
@@ -117,6 +128,7 @@ def clean_env() -> dict:
     env["PATH"] = os.pathsep.join(first + [env.get("PATH", os.defpath)])
     env["TIMP_RPC_URL"] = str(config().get("rpc_url") or RPC_URL)
     env["TIMP_EXPECTED_CHAIN_ID"] = CHAIN_ID
+    env["TIMP_MAX_PRICE_PER_1M_USD"] = MAX_PRICE_USD
     env["TIMP_MARKET_POLICY"] = str(Path(config().get("policy") or POLICY).expanduser())
     return env
 
@@ -132,14 +144,14 @@ def require_ready() -> Path:
     return key
 
 
-def timp(*args: str, key: Path | None = None, timeout: float = 120) -> str:
+def timp(*args: str, key: Path | None = None, timeout: float = 180, codes: tuple = (0,)) -> str:
     """Run `timp` and return its output. Its last error line becomes a Problem."""
     command = [str(timp_bin()), *args] + (["--private-key-file", str(key)] if key else [])
     try:
         done = subprocess.run(command, env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise Problem("The network did not answer in time.", "Try again in a minute.")
-    if done.returncode:
+    if done.returncode not in codes or not (done.stdout or done.returncode == 0):
         lines = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()
         raise Problem(re.sub(r"^(timp: )?error: ", "", lines[-1]))
     return done.stdout
@@ -186,8 +198,9 @@ def install_verifier() -> None:
 
 
 def setup(_args) -> None:
-    ours = STATE / "installed"                # A verifier that somebody else installed is left as it is.
-    if verifier_missing() or (ours.exists() and ours.read_text() != TIMP_COMMIT):
+    ours = STATE / "installed"                # A verifier that somebody else installed stays, if it can do the work.
+    if verifier_missing() or (ours.read_text() != TIMP_COMMIT if ours.exists() else
+                              subprocess.run([str(timp_bin()), "key", "address", "--help"], capture_output=True).returncode):
         install_verifier()
     key = wallet_key()
     if key is None:
@@ -200,7 +213,7 @@ def setup(_args) -> None:
         elif key == typo:
             say("Using the wallet that you already have from Typo.")
         address_of(key)                    # An empty or broken file stops here, before it is chosen.
-        save_private(STATE / "config.json", json.dumps({**config(), "wallet": str(key)}, indent=2) + "\n")
+        change_config(wallet=str(key))
     status(None)
 
 
@@ -248,10 +261,13 @@ def status(_args) -> None:
         say("      /timp proof shows what was checked and what it cost.")
 
 
-def newest(folder: str, owner: int | None) -> dict | None:
-    """The file of this harness, or the newest one if the caller is outside a harness."""
-    files = sorted((STATE / folder).glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-    return next((json.loads(f.read_text()) for f in files if owner is None or f.stem == str(owner)), None)
+def saved(folder: str, owner: int | None) -> list[dict]:
+    """The file of this harness, or all files if the caller is outside a harness."""
+    found = []
+    for file in (STATE / folder).glob("*.json" if owner is None else f"{owner}.json"):
+        with contextlib.suppress(OSError, ValueError):   # Another process can delete it at any time.
+            found.append(json.loads(file.read_text()))
+    return found
 
 
 def ask_proof(proxy: dict, timeout: float = 20) -> dict | None:
@@ -260,7 +276,7 @@ def ask_proof(proxy: dict, timeout: float = 20) -> dict | None:
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout) as response:
             data = json.load(response)
-    except OSError:
+    except (OSError, ValueError):
         return None
     return data if data.get("last_receipt") else None
 
@@ -271,9 +287,9 @@ def ago(then: float) -> str:
 
 
 def proof(args) -> None:
-    proxy = newest("run", args.owner)
     # The proxy ends with the harness and when a setting changes. It leaves its last proof behind.
-    data = (proxy and ask_proof(proxy)) or newest("proofs", args.owner)
+    found = [data for data in map(ask_proof, saved("run", args.owner)) if data] + saved("proofs", args.owner)
+    data = max(found, key=lambda data: data["last_receipt"].get("timestamp") or 0, default=None)
     if not data:
         raise Problem("No answer has come from TIMP in this session.", "Choose the timp model, ask something, then run `/timp proof`.")
     say(json.dumps(data, indent=2) if args.json else proof_text(data, data["last_receipt"]))
@@ -299,14 +315,14 @@ def proof_text(data: dict, receipt: dict) -> str:
 def verify(_args) -> None:
     require_ready()
     say("Checking every machine that sells this model. This costs nothing...")
-    found = timp("market", "check", "--all", MODEL)
+    found = timp("market", "check", "--all", MODEL, codes=(0, 1))   # 1: no machine passed. The table says why.
     rows = [line.split("\t") for line in found.splitlines() if line.count("\t") >= 3]
     good = [row for row in rows if row[-1].strip() == "ok"]
     say(f"{len(good)} of {len(rows)} machines passed: Intel TDX signature, exact software, NVIDIA GPU report, price")
     for row in rows:
         say(f"  {'passed' if row in good else 'FAILED'}  {row[1]}" + ("" if row in good else f"  {row[-1]}"))
     say("The only software that passes, by SHA-256:")
-    for image in sorted(set(re.findall(r"image: \S*/(\S+@sha256:[0-9a-f]{64})", POLICY.read_text()))):
+    for image in sorted(set(re.findall(r"image: \S*/(\S+@sha256:[0-9a-f]{64})", Path(clean_env()["TIMP_MARKET_POLICY"]).read_text()))):
         say(f"  {image}")
     if not good:
         raise Problem("No machine can be used now.", "Try again later. No money was spent.")
@@ -316,12 +332,12 @@ def limit(args) -> None:
     if args.value is None:
         return say(f"The limit is {limit_usd():g} USD in 24 hours. Change it with: /timp limit {limit_usd() * 2:g}")
     try:
-        value = float(args.value.lstrip("$"))
+        value = round(float(args.value.lstrip("$")), 2)
     except ValueError:
         value = 0
     if not 0.01 <= value <= 1000:
         raise Problem(f"{args.value!r} is not an amount from 0.01 to 1000.", "Run `/timp limit 5`, for example.")
-    save_private(STATE / "config.json", json.dumps({**config(), "limit_usd": value}, indent=2) + "\n")
+    change_config(limit_usd=value)
     say(f"The limit is now {value:g} USD in 24 hours, from your next message on.")
 
 
@@ -330,15 +346,19 @@ def withdraw(args) -> None:
     if not args.value or not ADDRESS.fullmatch(args.value):
         raise Problem(f"{args.value} is not a Base address." if args.value else "Name the Base address that gets the money.", "Run `/timp withdraw 0x...`. It shows a preview first.")
     now = wallet_status(key)
-    back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
+    # Deposits in an older payment contract come back too.
+    back = now["expired_micro_usdc"] + now["credit_micro_usdc"] + sum(
+        old["unused_micro_usdc"] + (old["credit_micro_usdc"] or 0) for old in now["other_contracts"])
     if not now["usdc_balance_micro"] + back:
         locked = now["total_remaining_micro_usdc"]
         raise Problem("There is no USDC to withdraw now." + (f" {usd(locked)} is still in a deposit." if locked else ""),
                       "Try again after the deposit ends, at most 2 hours from now." if locked else "")
+    if now["usdc_balance_micro"]:
+        timp("withdraw", args.value, "--dry-run", key=key)   # Finds a mistyped address before anything moves.
     if not args.confirm:
         say(f"Preview: {usd(now['usdc_balance_micro'])} would go to {args.value} on Base. Nothing was sent.")
         if back:
-            say(f"{usd(back)} from old deposits is taken back first and goes with it.")
+            say(f"Up to {usd(back)} from old deposits is taken back first and goes with it.")
         if now["total_remaining_micro_usdc"]:
             say(f"{usd(now['total_remaining_micro_usdc'])} is still in a deposit. It can move after the deposit ends (at most 2 hours).")
         return say(f"\nNext: to send it, run /timp withdraw {args.value} --confirm")
@@ -370,7 +390,8 @@ def proxy(args) -> None:
     token = secrets.token_urlsafe(32)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     log = os.open(STATE / "proxy.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    usd_limit = f"{limit_usd():g}"
+    settings = config()                      # Read before the limit, so that no later change is missed.
+    usd_limit = f"{limit_usd():.6f}"
     child = subprocess.Popen(
         [str(timp_bin()), "up", "--host", "127.0.0.1", "--port", "0", "--private-key-file", str(key),
          "--budget-usd", usd_limit, "--daily-usd", usd_limit],
@@ -378,15 +399,19 @@ def proxy(args) -> None:
     run_file = STATE / "run" / f"{args.owner or os.getpid()}.json"
 
     def stop(*_):
-        if child.poll() is None and run_file.exists():
-            data = ask_proof(json.loads(run_file.read_text()), timeout=3)
-            if data:
-                save_private(STATE / "proofs" / run_file.name, json.dumps(data))
-                for old in sorted((STATE / "proofs").glob("*.json"), key=lambda f: f.stat().st_mtime)[:-20]:
-                    old.unlink(missing_ok=True)
-        run_file.unlink(missing_ok=True)
-        if child.poll() is None:
-            child.terminate()
+        try:
+            if child.poll() is None and run_file.exists():
+                data = ask_proof(json.loads(run_file.read_text()), timeout=3)
+                if data:
+                    save_private(STATE / "proofs" / run_file.name, json.dumps(data))
+                    for old in sorted((STATE / "proofs").glob("*.json"), key=lambda f: f.stat().st_mtime)[:-20]:
+                        old.unlink(missing_ok=True)
+            run_file.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass                             # Another proxy was tidying up too. Ending the child matters more.
+        finally:
+            if child.poll() is None:
+                child.terminate()
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl-C in the terminal belongs to the harness.
@@ -397,7 +422,6 @@ def proxy(args) -> None:
         stop()
 
     def end_when_settings_change():
-        settings = config()
         while config() == settings:
             time.sleep(0.5)
         stop()
@@ -431,7 +455,7 @@ def proxy(args) -> None:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="/timp", add_help=False)
+    parser = argparse.ArgumentParser(prog="/timp", add_help=False, allow_abbrev=False)
     parser.add_argument("command", nargs="?", default="status")
     parser.add_argument("value", nargs="?")
     parser.add_argument("--confirm", action="store_true")
@@ -444,7 +468,8 @@ def main(argv: list[str]) -> int:
         argv = ["help"]
     try:
         args = parser.parse_args(argv)
-        if args.command not in commands:
+        # The agents start `proxy` themselves, with --owner. Its output holds the token of the proxy.
+        if args.command not in commands or (args.command == "proxy" and not args.owner):
             raise Problem(f"There is no /timp {args.command}.", "See /timp help.")
         commands[args.command](args)
         return 0

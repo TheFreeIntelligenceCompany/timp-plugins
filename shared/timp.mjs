@@ -71,6 +71,10 @@ export function explain(message = "") {
 		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
 		return `This would go over your TIMP limit: ${used.toFixed(2)} of ${limit} USD used in 24 hours. Raise it with \`/timp limit ${Math.max(1, limit * 2)}\`.`;
 	}
+	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
+	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
+	if (message.includes("job 0x") || message.includes("streaming inference failed"))
+		return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one.";
 	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
 	if (message.includes("may still be locked"))
 		return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return.";
@@ -81,7 +85,11 @@ export function explain(message = "") {
 /** Send every event of `inner` to `outer`, both pi-ai event streams, with errors explained. */
 export async function relay(inner, outer) {
 	for await (const event of inner) {
-		if (event.type === "error") event.error.errorMessage = explain(event.error.errorMessage);
+		if (event.type === "error") {
+			const text = explain(event.error.errorMessage);
+			if (text !== event.error.errorMessage) event.error.errorStatus = undefined; // OMP repeats a request by its status.
+			event.error.errorMessage = text;
+		}
 		outer.push(event);
 	}
 	outer.end();

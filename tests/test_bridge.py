@@ -9,6 +9,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "shared"))
@@ -54,8 +55,9 @@ class Bridge(unittest.TestCase):
 
     def test_proxy_before_setup_reports_one_line_of_json(self):
         with tempfile.TemporaryDirectory() as home:
-            code, out = run(home, "proxy")
+            code, out = run(home, "proxy", "--owner", "1")
             self.assertEqual((code, set(json.loads(out))), (1, {"error", "next"}))
+            self.assertIn("There is no /timp proxy", run(home, "proxy")[1])   # Its output holds the token.
 
     def test_proof_survives_the_proxy_and_belongs_to_one_harness(self):
         with tempfile.TemporaryDirectory() as home:
@@ -84,6 +86,32 @@ class Bridge(unittest.TestCase):
         server.shutdown()
         server.server_close()
 
+    def test_withdraw_sends_only_after_the_whole_word_confirm(self):
+        old = {"unused_micro_usdc": 2_000_000, "credit_micro_usdc": None}
+        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0,
+                  "other_contracts": [old]}
+        calls, to = [], "0x" + "1" * 40
+        def fake(*args, **_):
+            calls.append(args)
+            return json.dumps(status) if args[0] == "status" else ""
+        with mock.patch.multiple(bridge, timp=fake, require_ready=lambda: "key", say=lambda text="": said.append(text)):
+            for word in ([], ["--c"], ["--confirm"]):
+                said = []
+                bridge.main(["withdraw", to, *word])
+                sent = ("withdraw", to) in calls
+                self.assertEqual(sent, word == ["--confirm"], word)
+                if not word:                       # Money in an older payment contract goes too, so the preview says so.
+                    self.assertIn("2.00 USDC", " ".join(said))
+
+    def test_two_changes_at_once_both_stay(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(bridge, "STATE", Path(home)):
+            threads = [threading.Thread(target=bridge.change_config, kwargs={f"k{i}": i}) for i in range(20)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(len(bridge.config()), 20)
+
 
 class OneSource(unittest.TestCase):
     def test_hermes_has_the_same_files(self):
@@ -94,8 +122,8 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?)";?$', text, re.M)}
-        self.assertEqual(len(fixed(js)), 3)
+            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|The answer.*?)";?$', text, re.M)}
+        self.assertEqual(len(fixed(js)), 5)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
