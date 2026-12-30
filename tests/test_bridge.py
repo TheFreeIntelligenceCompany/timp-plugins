@@ -188,7 +188,7 @@ class OneSource(unittest.TestCase):
         deposit = {"deposit_micro_usdc": 560_000, "remaining_micro_usdc": 249_999, "seconds_remaining": 7190, "model": bridge.MODEL}
         now = {"chain_id": 8453, "usdc_balance_micro": 22_389_999, "eth_balance_wei": 10**15, "active_channels": [deposit],
                "total_remaining_micro_usdc": 249_999, "expired_micro_usdc": 90_000, "credit_micro_usdc": 0}
-        for limit, used, first, free in ((1, 300_000, "TIMP is ready", "0.44"), (1, 950_000, "too little", "0.05"), (0.6, 0, "TIMP is ready", "0.24")):
+        for limit, used, first, free in ((1, 300_000, "TIMP is ready", "0.44"), (1, 950_000, "too little", "0.05"), (0.6, 0, "TIMP is ready", "0.24"), (2.01, 0, "TIMP is ready", "1.45")):
             said = io.StringIO()
             with mock.patch.multiple(bridge, require_ready=lambda: "k", address_of=lambda _: "0x" + "1" * 40, wallet_status=lambda _: now, outdated=lambda: False,
                                      limit_usd=lambda: limit, used_today=lambda *_: used), mock.patch.dict(os.environ, TIMP_COMMAND="openclaw timp"), contextlib.redirect_stdout(said):

@@ -289,12 +289,12 @@ def status(_args) -> None:
         raise Problem(f"Cannot read the balance of {address}. {exc}", exc.next or "Run `/timp` again in a minute.")
     locked = now["total_remaining_micro_usdc"]
     usdc, wei, limit = now["usdc_balance_micro"], now["eth_balance_wei"], limit_usd()
-    funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
+    funds = usdc + locked + (0 if now.get("expired_is_upper_bound") else now["expired_micro_usdc"]) + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
     # The order is: does it work, how much can I spend, where is my money, what now. At most 78 columns, because
     # Hermes breaks a longer line in the middle of a word. Amounts are rounded down, so no line promises too much.
-    today = limit * 1e6 - used_today(key, now["chain_id"])
-    room = max([limit * 1e6 - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"] if deposit["model"] == MODEL])
+    today = round(limit * 1e6) - used_today(key, now["chain_id"])
+    room = max([round(limit * 1e6) - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"] if deposit["model"] == MODEL])
     left = min(room, today)
     full = left < 80_000                     # One request of an agent can reserve 0.07 USD.
     ends = max([int(deposit["seconds_remaining"]) for deposit in now["active_channels"]], default=0)
@@ -307,7 +307,7 @@ def status(_args) -> None:
         say(f"           What is left returns after {ends}, when TIMP runs")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
     if back >= 10_000:                       # TIMP leaves less than a cent until a withdrawal.
-        say(f"  Coming   {cents(back)} USDC from old deposits, when TIMP runs")
+        say(f"  Coming   up to {cents(back)} USDC from old deposits, when TIMP runs")
     if need:
         say("  Price    A short question in a new chat costs less than 0.01 USD")
         say(f"\nNext: send {' and '.join(need)}")
