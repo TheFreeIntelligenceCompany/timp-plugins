@@ -144,6 +144,8 @@ Add this to `~/.dsh/profiles/web/cordis.patch.yml`, in place of `[]`:
 
 Then start `dsh web`, make a new session, and ask something. The reply says that TIMP is not set up: now type `/timp setup`. Ask first, because dsh shows the result of a command only in a session that has a message. An older session keeps the model that it had.
 
+For scripts (`dsh headless`), do the same install and the same file once more with `headless` in place of `web`.
+
 This computer also needs `pnpm`, which dsh uses to install plugins. The plugin also keeps titles, reports and translations on the model of their own chat; by default dsh sends them to DeepSeek when it can. The result of `/timp` is one line. Click it to open the rest.
 
 ## Commands

@@ -272,8 +272,7 @@ class OneSource(unittest.TestCase):
                                 "settings": str(Path(__file__).stat().st_mtime_ns)})
             fake.write_text(f"#!/bin/sh\necho '{stamp}'\ncat\n")
             fake.chmod(0o755)
-            env = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "NO_PROXY": "corp.example"}
-            env.pop("no_proxy", None)
+            env = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "NO_PROXY": "corp.example", "no_proxy": "corp.example"}
             run = subprocess.run(["node", "--input-type=module", "-e", code], env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual(json.loads(run.stdout or "null"), ["corp.example,127.0.0.1", "corp.example,127.0.0.1", "https://127.0.0.1:1/v1",
                          ["http://127.0.0.1:5/v1"] * 2], run.stderr)
