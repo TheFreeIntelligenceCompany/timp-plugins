@@ -16,7 +16,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** A, D
 - **Result:** Installs the pinned verifier, makes a wallet or finds the one from Typo, and ends with the address and what to send. Safe to run again after it stopped halfway.
-- **Checked:** Live in an empty home folder; unsupported computers get one sentence
+- **Checked:** Live in all five, each in an empty home folder; unsupported computers get one sentence
 
 ### STORY-103: Know the price before paying
 
@@ -45,8 +45,8 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-107: Keep side tasks private
 
 - **Who:** C
-- **Result:** Titles and summaries use TIMP when it is the default model. The README gives the setting for each agent that has one. Pi makes no side requests that TIMP would miss: it has only the model of the chat.
-- **Checked:** Live in Hermes, OMP and dsh: titles go to `timp`. Pi and OpenClaw from their source and documents
+- **Result:** Titles and summaries use TIMP when it is the default model. The README gives the setting for each agent that has one. Pi always uses the model of the chat.
+- **Checked:** Seen in all five: titles in Hermes, OMP and dsh, summaries in Pi and OpenClaw
 
 ### STORY-108: See proof of the last answer
 
@@ -82,13 +82,13 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B
 - **Result:** One sentence with the command that fixes it. The same chat continues.
-- **Checked:** Live in all five (limit); empty wallet live in the unpaid run
+- **Checked:** Live in all five, with a real empty wallet and with the real limit
 
 ### STORY-114: No machine is free or passes
 
 - **Who:** B
 - **Result:** The prompt is not sent. The message says to run `/timp verify`, and that says to update the plugin.
-- **Checked:** Live in Pi with no machine that passes; the errors for "no machine" and "busy" in all five with a stand-in
+- **Checked:** No machine that passes: live in all five. Busy: in all five with a stand-in
 
 ### STORY-115: Try to chat before setup
 
@@ -130,7 +130,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B, C
 - **Result:** Setup prints the path of the key file and says to keep it. A new computer needs that file, with `~/.timp/wallet.db` and `~/.timp/reader.key` for deposits that are still open.
-- **Checked:** Setup in a new home folder with only the key file uses that wallet
+- **Checked:** Live: a new home folder with the three files showed the same open deposits as the old one
 
 ### STORY-122: Use several windows or agents with one wallet
 
@@ -148,7 +148,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B
 - **Result:** Same wallet, same command. Setup updates an old verifier. Hermes needs `hermes gateway stop`.
-- **Checked:** Update live in Hermes and OpenClaw; an old verifier from code
+- **Checked:** Update live in Hermes and OpenClaw; the update of an old verifier live
 
 ### STORY-125: Use it in a script
 
