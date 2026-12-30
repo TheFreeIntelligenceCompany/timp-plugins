@@ -268,16 +268,19 @@ def status(_args) -> None:
     # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
     say("TIMP needs money" if need else "TIMP is ready")
     say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")
-    if locked:
+    if now["active_channels"]:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
-        say(f"  Deposit  {usd(locked)} held for answers, not in the balance.")
+        # TIMP reserves the highest price of an answer until the machine settles it, so less is free for a while.
+        held = sum(deposit["deposit_micro_usdc"] for deposit in now["active_channels"])
+        say(f"  Deposit  {usd(held)} paid in for answers, not in the balance.")
+        say(f"           {usd(locked)} of it is free now, the rest is used or reserved.")
         say(f"           The unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
     if back >= 10_000:                       # TIMP leaves less than a cent until a withdrawal.
         say(f"  Coming   {usd(back)} from old deposits, with your next question")
     say(f"  Limit    {limit:g} USD in 24 hours, deposits included")
     say("  Price    0.30 USD per million tokens in, 1.20 out.")
-    say("           A short question in a new chat costs less than 0.01")
+    say("           A short question in a new chat costs less than 0.01 USD")
     say(f"  Wallet   {address} on Base")
     say()
     if need:
