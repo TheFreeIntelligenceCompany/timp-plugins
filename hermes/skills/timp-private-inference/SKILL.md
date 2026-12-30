@@ -51,7 +51,8 @@ You see what the user types. If you are not the `timp` model, tell the user to s
 | too little USDC | Send USDC on Base to the address in `/timp` |
 | no ETH | Send about 0.0005 ETH on Base to the same address |
 | TIMP limit reached | `/timp limit` with a higher number. More USDC does not help |
-| All TIMP machines are busy | Wait a minute and ask again |
+| The TIMP machine is busy | Wait a minute and ask again |
+| Do not use this TIMP answer | The text came without the signature of the machine, so nothing proves it. Ask again; that is a new payment |
 | No TIMP machine can be used now | `/timp verify` shows why. If no machine passes, update the plugin. The prompt was not sent |
 | the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |
 | images do not work | TIMP takes text only |

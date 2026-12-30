@@ -12,7 +12,7 @@ export const NOWHERE = "https://127.0.0.1:1/v1";
 export const DESCRIPTION = "Private inference: setup, verify, proof, limit, withdraw, help";
 
 // With HTTP_PROXY set, agents would send the prompt to that proxy, unencrypted, on its way to 127.0.0.1.
-const direct = [process.env.NO_PROXY ?? process.env.no_proxy, "127.0.0.1"].filter(Boolean).join();
+const direct = [...new Set([process.env.NO_PROXY, process.env.no_proxy, "127.0.0.1"])].filter(Boolean).join();
 process.env.NO_PROXY = process.env.no_proxy = direct;
 
 const BRIDGE = fileURLToPath(new URL("./timp_bridge.py", import.meta.url));
