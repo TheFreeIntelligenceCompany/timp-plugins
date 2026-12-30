@@ -1,0 +1,97 @@
+// The JavaScript half of timp_bridge.py: starts the proxy on first use and runs the /timp commands.
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+export const MODEL = "Jaython/Qwen4-35B-A3B-FP8-Uncensored";
+export const CONTEXT = 131_072;
+export const MAX_TOKENS = 4_000; // The most that the proxy sells for one answer.
+export const COST = { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0 }; // USD per million tokens
+// A closed port. A request that misses the proxy fails and never leaves this computer.
+export const NOWHERE = "https://127.0.0.1:1/v1";
+export const DESCRIPTION = "Private inference: setup, verify, proof, limit, withdraw, help";
+
+// With HTTP_PROXY set, agents would send the prompt to that proxy, unencrypted, on its way to 127.0.0.1.
+const direct = [process.env.NO_PROXY ?? process.env.no_proxy, "127.0.0.1"].filter(Boolean).join();
+process.env.NO_PROXY = process.env.no_proxy = direct;
+
+const BRIDGE = fileURLToPath(new URL("./timp_bridge.py", import.meta.url));
+const NO_PYTHON = "TIMP needs Python 3.9 or later as `python3`.";
+let running;
+
+/** The local proxy of this process, as { baseUrl, apiKey }. Starts it if needed. Throws text for the user. */
+export function endpoint() {
+	running ??= start().catch((error) => {
+		running = undefined;
+		throw error;
+	});
+	return running;
+}
+
+function start() {
+	return new Promise((resolve, reject) => {
+		// The proxy ends when its stdin closes, so it always ends with this process.
+		const child = spawn("python3", [BRIDGE, "proxy", "--owner", String(process.pid)], { stdio: ["pipe", "pipe", "ignore"] });
+		let text = "";
+		child.on("error", () => reject(new Error(NO_PYTHON)));
+		child.on("exit", () => {
+			running = undefined;
+			reject(new Error("The TIMP proxy stopped. Run `/timp`."));
+		});
+		child.stdout.on("data", (data) => {
+			text += data;
+			if (!text.includes("\n")) return;
+			const answer = JSON.parse(text.slice(0, text.indexOf("\n")));
+			if (answer.error) return reject(new Error(`${answer.error} ${answer.next}`));
+			for (const part of [child, child.stdin, child.stdout]) part.unref?.(); // Let the harness exit. Bun has no unref on pipes.
+			resolve({ baseUrl: answer.base_url, apiKey: answer.api_key });
+		});
+	});
+}
+
+/** Run one /timp command. `line` is what the user typed after /timp. In a terminal, `inHarness` is false. */
+export function command(line = "", inHarness = true) {
+	const args = line.trim().split(/\s+/).filter(Boolean);
+	if (args[0] === "proof" && inHarness) args.push("--owner", String(process.pid));
+	return new Promise((resolve) => {
+		const child = spawn("python3", [BRIDGE, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+		let text = "";
+		child.stdout.on("data", (data) => (text += data));
+		child.stderr.on("data", (data) => (text += data));
+		child.on("error", () => resolve({ ok: false, text: NO_PYTHON }));
+		child.on("close", (code) => resolve({ ok: code === 0, text: text.trimEnd() }));
+	});
+}
+
+export const COMMANDS = ["setup", "status", "verify", "proof", "limit", "withdraw", "help"];
+
+/** TIMP's money errors, as one plain sentence with the thing to do. Keep the same as in hermes/route/__init__.py. */
+export function explain(message = "") {
+	const daily = message.match(/daily limit of (\d+) micro-USDC reached: (\d+) used/);
+	if (daily) {
+		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
+		return `This would go over your TIMP limit: ${used.toFixed(2)} of ${limit} USD used in 24 hours. Raise it with \`/timp limit ${Math.max(1, limit * 2)}\`.`;
+	}
+	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`.";
+	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
+	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
+	if (message.includes("job 0x") || message.includes("streaming inference failed"))
+		return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one.";
+	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
+	if (message.includes("may still be locked"))
+		return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return.";
+	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";
+	return message;
+}
+
+/** Send every event of `inner` to `outer`, both pi-ai event streams, with errors explained. */
+export async function relay(inner, outer) {
+	for await (const event of inner) {
+		if (event.type === "error") {
+			const text = explain(event.error.errorMessage);
+			if (text !== event.error.errorMessage) event.error.errorStatus = undefined; // OMP repeats a request by its status.
+			event.error.errorMessage = text;
+		}
+		outer.push(event);
+	}
+	outer.end();
+}

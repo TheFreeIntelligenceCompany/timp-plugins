@@ -1,0 +1,5 @@
+name: timp-route
+kind: model-provider
+version: 0.1.0
+description: TIMP private inference
+author: The Free Intelligence Company

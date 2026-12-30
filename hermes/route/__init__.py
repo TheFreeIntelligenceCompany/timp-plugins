@@ -1,0 +1,153 @@
+"""The `timp` model provider. The local verifying proxy starts with the first request."""
+import asyncio
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import httpx
+from hermes_sdk import Plugin
+from hermes_sdk.providers import ProviderProfile
+from openai import AsyncOpenAI, OpenAI
+
+plugin = Plugin()
+BRIDGE = Path(__file__).with_name("timp_bridge.py")
+MODEL = "Jaython/Qwen4-35B-A3B-FP8-Uncensored"
+# Not a real host. A request that does not go through Local or AsyncLocal fails and never leaves this computer.
+BASE_URL = "https://timp.invalid/v1"
+_lock = threading.Lock()
+_proxy = None      # (process, {"base_url", "api_key"}). Its stdin closes when Hermes ends, however it ends.
+
+
+def endpoint():
+    """The running proxy of this process, or {"error", "next"}."""
+    global _proxy
+    with _lock:
+        if _proxy is None or _proxy[0].poll() is not None:
+            process = subprocess.Popen([sys.executable, str(BRIDGE), "proxy", "--owner", str(os.getpid())],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            answer = json.loads(process.stdout.readline() or '{"error": "The TIMP proxy did not start.", "next": "Run /timp."}')
+            if "error" in answer:
+                return answer
+            _proxy = process, answer
+        return _proxy[1]
+
+
+def prepare(request, at):
+    """Point the request at the proxy. If there is none, return the answer that tells the user why."""
+    if "error" in at:
+        return httpx.Response(400, request=request, json={"error": {
+            "message": f"{at['error']} {at['next']}", "code": "timp_refused"}})
+    base = httpx.URL(at["base_url"])
+    request.url = request.url.copy_with(scheme=base.scheme, host=base.host, port=base.port)
+    request.headers["host"] = f"{base.host}:{base.port}"
+    request.headers["authorization"] = f"Bearer {at['api_key']}"
+    return None
+
+
+def refusal(request, message):
+    return httpx.Response(402, request=request, json={"error": {"message": message, "code": "timp_refused"}})
+
+
+def explain(body):
+    """TIMP's money errors, as one plain sentence with the thing to do. Keep the same as in shared/timp.mjs."""
+    try:
+        message = json.loads(body)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        message = "TIMP could not pay for this request."
+    if "exceeds configured budget" in message:
+        return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`."
+    # These errors name a job, and TIMP may already have paid for it.
+    if "is busy" in message:
+        return "All TIMP machines are busy. Wait a minute and ask again."
+    if "job 0x" in message or "streaming inference failed" in message:
+        return "The answer did not arrive complete, and TIMP may have paid for it. Ask again to buy a new one."
+    daily = re.search(r"daily limit of (\d+) micro-USDC reached: (\d+) used", message)
+    if daily:
+        limit, used = (int(micro) / 1e6 for micro in daily.groups())
+        return (f"This would go over your TIMP limit: {used:.2f} of {limit:g} USD used in 24 hours. "
+                f"Raise it with `/timp limit {max(1, limit * 2):g}`.")
+    if "USDC balance" in message:
+        return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where."
+    if "may still be locked" in message:
+        return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return."
+    if "no ETH" in message:
+        return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some."
+    return f"{message}. Run `/timp`."
+
+
+def final(response):
+    """True if Hermes must not repeat the request by itself: money is missing, or it may already be paid."""
+    return response.status_code == 402 or response.headers.get("x-should-retry") == "false"
+
+
+class Local(httpx.HTTPTransport):
+    def handle_request(self, request):
+        response = prepare(request, endpoint()) or super().handle_request(request)
+        if final(response):
+            response = refusal(request, explain(response.read()))
+        return response
+
+
+class AsyncLocal(httpx.AsyncHTTPTransport):
+    async def handle_async_request(self, request):
+        response = prepare(request, await asyncio.to_thread(endpoint)) or await super().handle_async_request(request)
+        if final(response):
+            response = refusal(request, explain(await response.aread()))
+        return response
+
+
+def options(timeout=None):
+    # Each request is a payment, so only Hermes decides on retries.
+    return {"base_url": BASE_URL, "api_key": "local", "timeout": timeout or 600, "max_retries": 0}
+
+
+class Client(OpenAI):
+    @staticmethod
+    def HERMES_ASYNC_CLIENT(sync):             # Hermes asks for this twin when a side task is async.
+        return AsyncOpenAI(**options(sync.timeout), http_client=httpx.AsyncClient(transport=AsyncLocal()))
+
+
+class Timp(ProviderProfile):
+    def resolve_api_key_secret(self):
+        return "local", "TIMP wallet"          # The real token exists only while the proxy runs.
+
+    def create_client(self, **kwargs):
+        return Client(**options(kwargs.get("timeout")), http_client=httpx.Client(transport=Local()))
+
+    def get_model_context_length(self, model):
+        return 131_072
+
+
+def classify(error, *, error_code="", message="", body=None, **_):
+    """Setup or money is missing. A retry cannot help, and Hermes shows our sentence as it is."""
+    if error_code != "timp_refused":
+        return None
+    detail = (body or {}).get("error") or body or {}
+    # Hermes adds a hint to pick another model.
+    return {"reason": "format_error", "retryable": False,
+            "error_context": {"display_message": f"{detail.get('message') or message} Another model would not be private."}}
+
+
+plugin.model_provider(lambda services: Timp(
+    name="timp",
+    display_name="TIMP (private)",
+    description="The operator cannot read your chat. Pay per answer in USDC.",
+    base_url=BASE_URL,
+    env_vars=("TIMP_API_KEY",),                # Hermes lists only providers that name one. Nobody has to set it.
+    ambient_credentials=True,                  # Hermes never picks TIMP, and so never spends, unless the user did.
+    supports_health_check=False,
+    supports_model_listing=False,
+    fallback_models=(MODEL,),
+    static_models=(MODEL,),
+    unsupported_response_formats=("json_object", "json_schema"),
+    default_aux_model=MODEL,                   # Titles and summaries stay private too.
+    default_max_tokens=4000,                   # The most that the proxy sells for one answer.
+    request_timeout_seconds=600,               # A new deposit and a hardware check come before the first word.
+    stale_timeout_seconds=600,
+    strict_client=True,
+    classify_api_error=classify,
+))

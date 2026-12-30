@@ -1,0 +1,6 @@
+name: timp
+version: 0.1.0
+description: "Private inference: a model whose operator cannot read your chat. Your computer checks each GPU machine before it sends a prompt, and pays per answer in USDC on Base."
+author: The Free Intelligence Company
+requires_hermes: ">=1.1.0"
+provides_model_providers: [route]

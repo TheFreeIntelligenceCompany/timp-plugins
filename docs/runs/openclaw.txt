@@ -1,0 +1,27 @@
+Read notes.txt and tell me the code word in one short sentence.
+The code word is BLUE HERON 47.
+/timp proof
+The last TIMP answer came from a verified machine
+  Machine  https://c9435e03ef71f2c801853297ace62ba35be5dd83-8788s.dstack-pha1-use1.phala.network
+  Checked  26 s ago on this computer: Intel TDX signature, exact software, NVIDIA GPU report
+  Tied to  TLS key 0xf90b191e29fd6b686a... Only that machine could read the prompt
+  Model    Jaython/Qwen4-35B-A3B-FP8-Uncensored
+  Paid     0.000964 USDC
+  Receipt  job 0xd5274dbaa1cd126dc9c25f2d5516209131af674da158230e04f6f082b2b0d468
+Everything that was checked: /timp proof --json
+/timp limit 0.01
+The limit is now 0.01 USD in 24 hours, from your next message on.
+Say hi.
+ run error: This would go over your TIMP limit: 0.22 of 0.01 USD used in 24 hours. Raise it with `/timp limit
+ 1`.
+/timp limit 1
+The limit is now 1 USD in 24 hours, from your next message on.
+Say hi.
+Hi! 👋
+Quick note: I don't have a /timp command available here — if you meant to set a limit or run something
+specific, let me know what you're after and I'll help.
+ connected | idle
+ agent main | session tui-fa5c9b3d-c894-42e9-9429-689180b01b9b | Jaython/Qwen4-35B-A3B-FP8-Uncensored |
+ deliver:off | tokens 14k/131k (11%)
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────

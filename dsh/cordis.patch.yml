@@ -1,0 +1,11 @@
+- insert:
+    - id: timp
+      name: timp-plugins
+# Out of the box, dsh sends titles, reports and translations to DeepSeek when it can, also for a private chat.
+# "primary" keeps each of them on the model of its own chat.
+- id: auxiliary-model-session-title
+  config: { model: primary }
+- id: auxiliary-model-timeline-report
+  config: { model: primary }
+- id: auxiliary-model-translation
+  config: { model: primary }

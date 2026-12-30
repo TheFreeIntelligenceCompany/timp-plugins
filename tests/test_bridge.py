@@ -1,0 +1,161 @@
+"""Run: python3 -m unittest discover tests. Uses no network, no wallet and no money."""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "shared"))
+import timp_bridge as bridge  # noqa: E402
+
+RECEIPT = {"provider_url": "https://gpu.example/", "model": "m", "job_id": "0xjob", "actual_charge_micro_usdc": 1281}
+PIN = {"url": "https://gpu.example", "tls_pubkey_sha256": "0xkey", "trust_level": "verified_dcap_v4", "verified_at": 0, "policy_current": True}
+
+
+def run(home, *args):
+    done = subprocess.run([sys.executable, ROOT / "shared/timp_bridge.py", *args], env={"HOME": home, "PATH": os.environ["PATH"]},
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+    return done.returncode, done.stdout
+
+
+class Bridge(unittest.TestCase):
+    def test_proof_says_verified_only_when_the_answering_machine_was_checked(self):
+        def first(pins):
+            return bridge.proof_text({"pinned_providers": pins}, RECEIPT).splitlines()[0]
+        self.assertIn("verified machine", first([PIN]))
+        for bad in ([], [{**PIN, "url": "https://other.example"}], [{**PIN, "trust_level": "none"}], [{**PIN, "policy_current": False}]):
+            self.assertTrue(first(bad).startswith("NOT VERIFIED"))
+        self.assertIn("0.001281 USDC", bridge.proof_text({"pinned_providers": [PIN]}, RECEIPT))
+
+    def test_settings_from_outside_cannot_reach_the_verifier(self):
+        os.environ.update(TIMP_POLICY="/tmp/evil.json", PYTHONPATH="/tmp/evil")
+        try:
+            env = bridge.clean_env()
+        finally:
+            del os.environ["TIMP_POLICY"], os.environ["PYTHONPATH"]
+        self.assertNotIn("PYTHONPATH", env)
+        self.assertNotEqual(env.get("TIMP_POLICY"), "/tmp/evil.json")
+
+    def test_limit(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(run(home, "limit", "5")[0], 0)
+            config = Path(home, ".timp/agent/config.json")
+            self.assertEqual(json.loads(config.read_text())["limit_usd"], 5)
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+            for bad in ("0", "-3", "nan", "inf", "1001", "lots"):
+                self.assertEqual(run(home, "limit", bad)[0], 1, bad)
+            self.assertEqual(json.loads(config.read_text())["limit_usd"], 5)
+
+    def test_proxy_before_setup_reports_one_line_of_json(self):
+        with tempfile.TemporaryDirectory() as home:
+            code, out = run(home, "proxy", "--owner", "1")
+            self.assertEqual((code, set(json.loads(out))), (1, {"error", "next"}))
+            self.assertIn("There is no /timp proxy", run(home, "proxy")[1])   # Its output holds the token.
+
+    def test_proof_survives_the_proxy_and_belongs_to_one_harness(self):
+        with tempfile.TemporaryDirectory() as home:
+            proofs = Path(home, ".timp/agent/proofs")
+            proofs.mkdir(parents=True)
+            (proofs / "11.json").write_text(json.dumps({"last_receipt": RECEIPT, "pinned_providers": [PIN]}))
+            self.assertIn("0xjob", run(home, "proof", "--owner", "11")[1])
+            self.assertIn("0xjob", run(home, "proof")[1])
+            self.assertEqual(run(home, "proof", "--owner", "12")[0], 1)
+
+    def test_proof_is_asked_with_the_token(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                good = self.path == "/timp/proof" and self.headers["Authorization"] == "Bearer secret"
+                self.send_response(200 if good else 401)
+                self.end_headers()
+                self.wfile.write(json.dumps({"last_receipt": RECEIPT}).encode())
+
+            def log_message(self, *_):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        self.assertEqual(bridge.ask_proof({"base_url": url, "api_key": "secret"})["last_receipt"], RECEIPT)
+        self.assertIsNone(bridge.ask_proof({"base_url": url, "api_key": "wrong"}))
+        server.shutdown()
+        server.server_close()
+
+    def test_withdraw_sends_only_after_the_whole_word_confirm(self):
+        old = {"unused_micro_usdc": 2_000_000, "credit_micro_usdc": None}
+        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0,
+                  "other_contracts": [old]}
+        calls, to = [], "0x" + "1" * 40
+        def fake(*args, **_):
+            calls.append(args)
+            return json.dumps(status) if args[0] == "status" else ""
+        with mock.patch.multiple(bridge, timp=fake, require_ready=lambda: "key", say=lambda text="": said.append(text)):
+            for word in ([], ["--c"], ["--confirm"]):
+                said = []
+                bridge.main(["withdraw", to, *word])
+                sent = ("withdraw", to) in calls
+                self.assertEqual(sent, word == ["--confirm"], word)
+                if not word:                       # Money in an older payment contract goes too, so the preview says so.
+                    self.assertIn("2.00 USDC", " ".join(said))
+
+    def test_two_changes_at_once_both_stay(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(bridge, "STATE", Path(home)):
+            threads = [threading.Thread(target=bridge.change_config, kwargs={f"k{i}": i}) for i in range(20)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(len(bridge.config()), 20)
+
+
+class OneSource(unittest.TestCase):
+    def test_hermes_has_the_same_files(self):
+        for ours, theirs in (("shared/timp_bridge.py", "hermes/route/timp_bridge.py"), ("shared/policy.json", "hermes/route/policy.json"),
+                             ("skills/timp-private-inference/SKILL.md", "hermes/skills/timp-private-inference/SKILL.md")):
+            self.assertEqual((ROOT / ours).read_bytes(), (ROOT / theirs).read_bytes(), "run: sh scripts/sync.sh")
+
+    def test_money_errors_and_model_facts_match(self):
+        js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
+        def fixed(text):
+            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|The answer.*?)";?$', text, re.M)}
+        self.assertEqual(len(fixed(js)), 6)
+        self.assertEqual(fixed(js), fixed(py))
+        code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
+        said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
+        self.assertEqual(said.strip(), "This would go over your TIMP limit: 0.99 of 1 USD used in 24 hours. Raise it with `/timp limit 2`.")
+        manifest = json.loads((ROOT / "openclaw.plugin.json").read_text())["modelCatalog"]["providers"]["timp"]["models"][0]
+        self.assertEqual(manifest["id"], bridge.MODEL)
+        self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
+        self.assertIn(bridge.MODEL, py)
+
+    def test_a_prompt_never_goes_to_an_http_proxy(self):
+        """HTTP_PROXY must not get requests to 127.0.0.1. dsh must repeat a call that it prepared before the proxy ran."""
+        code = f"""
+            const {{ NOWHERE }} = await import('{(ROOT / 'shared/timp.mjs').as_uri()}');
+            const {{ apply }} = await import('{(ROOT / 'dsh/index.js').as_uri()}');
+            let hook, address;
+            apply({{ piAiProviders: {{ register: (_, r) => (address = r.baseURL, {{ replace: (r) => (address = r.baseURL) }}) }},
+                on: (_, f) => (hook = f), commands: {{ register() {{}} }}, skills: {{ register() {{}} }} }});
+            const llm = {{ stream(o) {{ const used = address; return hook.call(llm, o, async function* () {{ yield {{ type: used }}; }}); }} }};
+            const used = [];
+            for (let i = 0; i < 2; i++) for await (const chunk of llm.stream({{ provider: 'timp' }})) used.push(chunk.type);
+            console.log(JSON.stringify([process.env.NO_PROXY, process.env.no_proxy, NOWHERE, used]));
+            process.exit();"""
+        with tempfile.TemporaryDirectory() as bin:      # A python3 that answers like the bridge.
+            fake = Path(bin, "python3")
+            fake.write_text("""#!/bin/sh\necho '{"base_url": "http://127.0.0.1:5/v1", "api_key": "k"}'\ncat\n""")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin}:{os.environ['PATH']}", "NO_PROXY": "corp.example"}
+            env.pop("no_proxy", None)
+            run = subprocess.run(["node", "--input-type=module", "-e", code], env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(json.loads(run.stdout or "null"), ["corp.example,127.0.0.1", "corp.example,127.0.0.1", "https://127.0.0.1:1/v1",
+                         ["http://127.0.0.1:5/v1"] * 2], run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
