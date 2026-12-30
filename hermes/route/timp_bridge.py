@@ -264,15 +264,12 @@ def higher(limit: float) -> int:
     return min(1000, max(5, round(2 * limit)))
 
 
-def used_today(key: Path) -> int:
+def used_today(key: Path, chain: int) -> int:
     """What TIMP counts for the limit: the price of each answer, or its highest price while that is not known."""
-    try:
-        text = timp("export", "--rpc-url", "http://127.0.0.1:1", key=key)   # Without the chain: fast.
-    except Problem:
-        return 0                             # No answer yet.
-    rows = csv.DictReader(io.StringIO(text))
+    rows = csv.DictReader(io.StringIO(timp("export", "--rpc-url", "http://127.0.0.1:1", key=key)))   # Without the chain: fast.
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
-    return sum(int(row["charge"] or row["ceiling"]) for row in rows if row["time"] > since and row["status"] != "expired")
+    return sum(int(row["charge"] or row["ceiling"]) for row in rows
+               if row["time"] > since and row["status"] != "expired" and row["chain_id"] == str(chain))
 
 
 def paid_in(now: dict) -> int:
@@ -291,8 +288,8 @@ def status(_args) -> None:
     funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
     # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
-    room = max([limit * 1e6 - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"]])
-    left = min(room, limit * 1e6 - used_today(key))
+    room = max([limit * 1e6 - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"] if deposit["model"] == MODEL])
+    left = min(room, limit * 1e6 - used_today(key, now["chain_id"]))
     full = left < 80_000                     # One request of an agent can reserve 0.07 USD.
     say("TIMP needs money" if need else "TIMP is ready, but too little of your limit is left" if full else "TIMP is ready")
     say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")

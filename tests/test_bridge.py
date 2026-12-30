@@ -172,7 +172,7 @@ class OneSource(unittest.TestCase):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
             return {s.replace("\\`", "`") for s in re.findall(r'"((?:The|All|Your|No) (?:TIMP|message) .*?\.)"', text)}
-        self.assertEqual(len(fixed(js)), 7)
+        self.assertEqual(len(fixed(js)), 8)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
@@ -181,6 +181,31 @@ class OneSource(unittest.TestCase):
         self.assertEqual(manifest["id"], bridge.MODEL)
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
         self.assertIn(bridge.MODEL, py)
+
+    def test_hermes_does_not_continue_a_broken_answer(self):
+        """Hermes buys the rest of a broken answer by itself, unless the stream ends as a complete one."""
+        source = (ROOT / "hermes/route/__init__.py").read_text()
+        broken = type("TransportError", (Exception,), {})
+        httpx = mock.Mock(SyncByteStream=type("S", (), {}), AsyncByteStream=type("A", (), {}), TransportError=broken)
+        space = {"httpx": httpx, "json": json, "explain": lambda body: "CUT"}
+        exec(source[source.index("BROKEN = "):source.index("def final(")], space)
+        text = b'data: {"id": "1", "choices": [{"delta": {"content": "Hi"}}]}\n\n'
+        done, error = b"data: [DONE]\n\n", b'data: {"error": {"message": "job 0x"}}\n\n'
+
+        def stream(*parts):
+            for part in parts:
+                if part is broken:
+                    raise part()
+                yield part
+
+        def read(*parts):
+            return b"".join(space["Once"](stream(*parts)))
+        self.assertEqual(read(text[:9], text[9:] + done), text + done)     # A complete answer passes unchanged.
+        for end in ((), (broken,), (error,), (text[:20],)):
+            self.assertTrue(read(text, *end).startswith(text), end)
+            self.assertIn(b'CUT"}, "finish_reason": "stop"', read(text, *end), end)
+            self.assertTrue(read(text, *end).endswith(done), end)
+            self.assertIn(b"timp_refused", read(*end), end)
 
     def test_openclaw_shows_our_sentence_for_a_refused_payment(self):
         """With the status 402, OpenClaw says "billing problem". It also replaces functions of the stream after we did."""
@@ -198,7 +223,7 @@ class OneSource(unittest.TestCase):
         run = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=20)
         text, status, reason, broken = json.loads(run.stdout or "[0,0,0,0]")
         self.assertEqual(broken, ["format"] * 4)       # After a broken connection, a repeated request could be a second payment.
-        self.assertIn("type `openclaw timp limit 2`", str(text), run.stderr)
+        self.assertIn("type `openclaw timp limit 5`", str(text), run.stderr)
         self.assertEqual((status, reason), (None, "format"))
 
     def test_a_prompt_never_goes_to_an_http_proxy(self):

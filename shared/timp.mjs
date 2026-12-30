@@ -109,13 +109,16 @@ export function explain(message = "") {
 		return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why.";
 	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";
 	// Agents repeat a request by themselves after a broken connection. Here each request is a payment.
-	const broken = /finish_reason|stream ended|terminated|socket|ECONN|connection (error|closed|reset|lost)|fetch failed|network error|timed? ?out|premature/i;
+	const broken = /without finish_reason|stream (ended|stalled|closed)|terminated|socket|ECONN|connection (error|closed|reset|lost)|other side closed|fetch failed|network error|did not get a response|timed? ?out|premature/i;
 	return broken.test(message) && !/\bTIMP\b/.test(message) ? CUT_OFF : message;
 }
 
 /** Send every event of `inner` to `outer`, both pi-ai event streams, with errors explained. */
 export async function relay(inner, outer) {
-	for await (const event of inner) {
+	for await (let event of inner) {
+		// OMP repeats a request after an empty answer, and that one is paid for too.
+		if (event.type === "done" && event.reason === "stop" && !event.message.content.some((part) => part.type === "toolCall" || part.text?.trim()))
+			event = { type: "error", reason: "error", error: { ...event.message, stopReason: "error", errorMessage: "TIMP sent an empty answer. If you ask again, you pay for a new one." } };
 		if (event.type === "error") {
 			const text = explain(event.error.errorMessage);
 			// OMP decides by these fields whether to repeat a request.

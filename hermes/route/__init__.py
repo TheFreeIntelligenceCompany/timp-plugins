@@ -98,25 +98,57 @@ BROKEN = explain('{"error": {"message": "job 0x"}}')
 
 
 class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
-    """An answer whose connection can break. Hermes repeats a broken request up to twice, and each one is a payment,
-    so it gets our error as the last event of the stream."""
-    EVENT = f"\n\ndata: {json.dumps({'error': {'message': BROKEN, 'code': 'timp_refused'}})}\n\n".encode()
+    """An answer that Hermes does not buy twice. After a broken stream, Hermes repeats the request, or asks for the rest,
+    and each request is a payment. So a broken answer that has text ends normally, with our sentence as its last line.
+    Without text it ends with our error. Only a break inside a tool call that follows text still makes Hermes ask again."""
 
     def __init__(self, stream):
-        self.stream = stream
+        self.stream, self.rest, self.last = stream, b"", {}
+        self.text = self.tool = self.done = False
+
+    def pass_on(self, part):
+        *events, self.rest = (self.rest + part).split(b"\n\n")
+        return b"".join(self.event(event) for event in events if not self.done)
+
+    def event(self, event):
+        if event == b"data: [DONE]":
+            self.done = True
+        elif event.startswith(b"data: {"):
+            data = json.loads(event[6:])
+            if data.get("error"):
+                return self.end(explain(event[6:].decode()))
+            self.last = data
+            for choice in data.get("choices") or []:
+                delta = choice.get("delta") or {}
+                self.text |= bool(delta.get("content"))
+                self.tool |= bool(delta.get("tool_calls"))
+        return event + b"\n\n"
+
+    def end(self, sentence=BROKEN):
+        """Nothing after a complete answer. TIMP ends an answer with [DONE] and then closes the connection."""
+        if self.done:
+            return b""
+        self.done = True
+        if self.text and not self.tool:
+            last = {"index": 0, "delta": {"content": f"\n\n{sentence}"}, "finish_reason": "stop"}
+            return f"data: {json.dumps({**self.last, 'choices': [last]})}\n\ndata: [DONE]\n\n".encode()
+        return f"data: {json.dumps({'error': {'message': sentence, 'code': 'timp_refused'}})}\n\n".encode()
 
     def __iter__(self):
         try:
-            yield from self.stream
+            for part in self.stream:
+                yield self.pass_on(part)
         except httpx.TransportError:
-            yield self.EVENT
+            pass
+        yield self.end()
 
     async def __aiter__(self):
         try:
             async for part in self.stream:
-                yield part
+                yield self.pass_on(part)
         except httpx.TransportError:
-            yield self.EVENT
+            pass
+        yield self.end()
 
     def close(self):
         self.stream.close()
@@ -141,7 +173,8 @@ class Local(httpx.HTTPTransport):
                 return refusal(request, explain(response.read()))
         except httpx.TransportError:
             return refusal(request, BROKEN)
-        response.stream = Once(response.stream)
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            response.stream = Once(response.stream)
         return response
 
 
@@ -156,7 +189,8 @@ class AsyncLocal(httpx.AsyncHTTPTransport):
                 return refusal(request, explain(await response.aread()))
         except httpx.TransportError:
             return refusal(request, BROKEN)
-        response.stream = Once(response.stream)
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            response.stream = Once(response.stream)
         return response
 
 
