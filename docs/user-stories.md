@@ -10,7 +10,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** A
 - **Result:** One command per agent. No key, no account.
-- **Checked:** Live: Hermes and OpenClaw from git, dsh from a folder, Pi and OMP from a folder
+- **Checked:** Live: Hermes, OpenClaw and Pi from git, OMP and dsh from a folder
 
 ### STORY-102: Set up in one command
 
@@ -46,7 +46,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** C
 - **Result:** Titles and summaries use TIMP when it is the default model. The README gives the setting for each agent.
-- **Checked:** Hermes log shows titles on `timp`; the others from their source and documents
+- **Checked:** Live in Hermes, OMP and dsh: titles go to `timp`. Pi and OpenClaw from their source and documents
 
 ### STORY-108: See proof of the last answer
 
@@ -64,7 +64,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** C
 - **Result:** `skills/` and README: private, public, not covered.
-- **Checked:** Asked in Hermes; answered from the skill
+- **Checked:** Asked in all five; answered from the skill. OpenClaw also gets the fact in its prompt
 
 ### STORY-111: Never get a non-private answer by surprise
 
@@ -88,25 +88,25 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B
 - **Result:** The prompt is not sent. The message says to run `/timp verify`, and that says to update the plugin.
-- **Checked:** From code; not seen live
+- **Checked:** Live in Pi with no machine that passes; the errors for "no machine" and "busy" in all five with a stand-in
 
 ### STORY-115: Try to chat before setup
 
 - **Who:** A
 - **Result:** The error says to run `/timp setup`.
-- **Checked:** Live in Hermes, Pi and dsh
+- **Checked:** Live in all five
 
 ### STORY-116: Ask the agent for help with TIMP
 
 - **Who:** A
 - **Result:** The skill `timp-private-inference` in every agent.
-- **Checked:** Live in Hermes and dsh
+- **Checked:** Live in all five
 
 ### STORY-117: Strangers in a group chat cannot reach the wallet
 
 - **Who:** C
 - **Result:** Hermes: wallet commands only on the owner's computer. OpenClaw: owner or admin only.
-- **Checked:** OpenClaw refusal seen live; Hermes from code
+- **Checked:** OpenClaw refusal seen live; in Hermes the command was called as Telegram, Discord and Slack
 
 ### STORY-118: A model or a hidden instruction cannot move money by a slash command
 
@@ -130,7 +130,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 
 - **Who:** B, C
 - **Result:** Setup prints the path of the key file and says to keep it. A new computer needs only that file.
-- **Checked:** Read by the UX testers
+- **Checked:** Setup in a new home folder with only the key file uses that wallet
 
 ### STORY-122: Use several windows or agents with one wallet
 

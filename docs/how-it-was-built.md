@@ -73,7 +73,7 @@ Two first-time users got only a goal and the README. A third reviewer read every
 
 ### The four UX skills
 
-Then we ran the skills `ux-paths`, `ux-walker`, `ux-flow` and `ux-visual`. Terminal screens were captured from tmux with their colors and turned into pictures, so the visual rules applied to them too. The web interface of dsh ran in a browser. Hermes and dsh were walked; Pi, OMP and OpenClaw print the same text.
+Then we ran the skills `ux-paths`, `ux-walker`, `ux-flow` and `ux-visual`. Terminal screens were captured from tmux with their colors and turned into pictures, so the visual rules applied to them too. The web interface of dsh ran in a browser. Hermes and dsh were walked first, then Pi, OMP and OpenClaw.
 
 | Skill | What it did | What it found |
 |---|---|---|
@@ -82,7 +82,23 @@ Then we ran the skills `ux-paths`, `ux-walker`, `ux-flow` and `ux-visual`. Termi
 | `ux-flow` | Counted steps in 8 journeys: 3 minimal, 4 acceptable, 1 convoluted | Setup in Hermes took 9 steps instead of 5, with a silent wait of 2 to 3 minutes. The higher limit that a refusal suggested could be too low |
 | `ux-visual` | Looked at every output at 4 sizes in each of the two | Lines of up to 105 columns broke in the middle of words. Hermes said "Fix: pick another model" above our sentence that another model is not private |
 
-All of these are fixed, except two that belong to the agent. dsh shows no command result in an empty session, so the README says to ask something first. Hermes shows nothing while a `/timp` command runs, so the README sets up with `hermes timp setup`, which shows its progress. We tested the changes again live in Hermes ([proof and check](runs/hermes-proof.png), [refusal](runs/hermes-refusal.png)) and dsh ([picture](runs/dsh-web.png)).
+All of these are fixed, except two that belong to the agent. dsh shows no command result in an empty session, so the README says to ask something first. Hermes shows nothing while a `/timp` command runs, so the README sets up with `hermes timp setup`, which shows its progress.
+
+### The second walk
+
+Pi, OMP and OpenClaw were supposed to be the same, because they print the same text. They were not. For the errors we used a stand-in for `timp` that sends TIMP's errors or breaks the connection, so a test costs nothing and we can count the requests.
+
+| What we saw | Fix |
+|---|---|
+| One message with a broken answer became 4 requests in Pi, 7 in OpenClaw, up to 25 in Hermes and up to 29 in OMP. Each can be a payment | A broken answer ends with our sentence: 1 request in every agent. Hermes also bought the rest of a half answer, so `Once` in `hermes/route` ends that stream as a complete one |
+| OpenClaw answered that the model provider can read every message | `resolveSystemPromptContribution` puts the fact in the prompt. Asked three times after that: right each time ([picture](runs/openclaw-private.png)) |
+| dsh showed "Request quota exhausted" for an empty wallet | Our errors have the code `TIMP`, which dsh does not replace |
+| OpenClaw showed "billing problem" for a reached limit | The status 402 is removed from the error |
+| The status did not show what is left of the limit. Three of four reviewers asked for it | It shows it, counted as TIMP does |
+
+To add an agent, break the connection before, at the start of and in the middle of an answer, and count the requests. Reading the source was not enough: we had missed this in four agents.
+
+We tested the changes again live in Hermes ([proof and check](runs/hermes-proof.png), [refusal](runs/hermes-refusal.png)) and dsh ([picture](runs/dsh-web.png)).
 
 One limit remains. An agent with a shell can read any file of its user, so also the wallet key. `/timp` commands are not tools, and the skill tells the agent not to run them, but that is an instruction and not a lock.
 
