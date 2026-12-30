@@ -76,7 +76,7 @@ def explain(body):
     # These errors name a job, and TIMP may already have paid for it.
     if "is busy" in message:
         return "All TIMP machines are busy. Wait a minute and ask again."
-    if "job 0x" in message or "streaming inference failed" in message:
+    if "job 0x" in message or "streaming inference failed" in message or "internal proxy error" in message:
         return "The TIMP answer was cut off, and you may have paid for it. If you ask again, you pay for a new answer."
     daily = re.search(r"daily limit of (\d+) micro-USDC reached: (\d+) used", message)
     if daily:
@@ -162,8 +162,9 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
 
 
 def final(response):
-    """True if Hermes must not repeat the request by itself: money or a machine is missing, or it may already be paid."""
-    return response.status_code in (402, 404) or response.headers.get("x-should-retry") == "false"
+    """True if Hermes must not repeat the request by itself: money or a machine is missing, or it may already be paid.
+    TIMP marks what may be paid with the header, except its own crash, a 500. The rest costs nothing to repeat."""
+    return response.status_code in (402, 404, 500) or response.headers.get("x-should-retry") == "false"
 
 
 class Local(httpx.HTTPTransport):

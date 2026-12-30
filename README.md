@@ -169,7 +169,7 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 
 ## Money
 
-- The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. On a new computer, put it in the same place before you run setup. If you already have a Typo wallet, setup uses that one, and shows its path.
+- The key is a file on your computer: `~/.timp/agent/wallet.key`. Back it up. On a new computer, put it in the same place before you run setup. Copy `~/.timp/wallet.db` too: it lists the deposits that have not come back yet. If you already have a Typo wallet, setup uses that one, and shows its path.
 - To answer, TIMP puts a deposit of at most your limit on Base. The unused part returns after about 2 hours, the next time TIMP runs. Less than 0.01 USDC waits until you withdraw.
 - Each answer holds its highest price, 0.02 to 0.07 USD in our tests, until the machine settles it for the real price, often 0.001. That took up to 40 minutes. With the limit of 1 USD, an agent can make about 40 requests in that time. For longer work, use `/timp limit 5`.
 - The wallet is a file of yours, and your agent's shell can read your files. Keep in it only what you plan to spend.

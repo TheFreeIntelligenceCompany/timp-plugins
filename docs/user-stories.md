@@ -45,13 +45,13 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-107: Keep side tasks private
 
 - **Who:** C
-- **Result:** Titles and summaries use TIMP when it is the default model. The README gives the setting for each agent.
+- **Result:** Titles and summaries use TIMP when it is the default model. The README gives the setting for each agent that has one. Pi makes no side requests that TIMP would miss: it has only the model of the chat.
 - **Checked:** Live in Hermes, OMP and dsh: titles go to `timp`. Pi and OpenClaw from their source and documents
 
 ### STORY-108: See proof of the last answer
 
 - **Who:** C
-- **Result:** `/timp proof`: machine, checks, cost, receipt. Only this conversation's agent. Survives a proxy restart.
+- **Result:** `/timp proof`: machine, checks, cost, receipt. The last answer of this agent program. A Hermes or OpenClaw gateway shows the last one of any chat. Survives a proxy restart.
 - **Checked:** Live in all five; unit tests
 
 ### STORY-109: Check the machines for free
@@ -129,7 +129,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-121: Keep the wallet safe and move it
 
 - **Who:** B, C
-- **Result:** Setup prints the path of the key file and says to keep it. A new computer needs only that file.
+- **Result:** Setup prints the path of the key file and says to keep it. A new computer needs that file, and `~/.timp/wallet.db` for deposits that are still open.
 - **Checked:** Setup in a new home folder with only the key file uses that wallet
 
 ### STORY-122: Use several windows or agents with one wallet

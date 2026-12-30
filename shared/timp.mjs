@@ -102,7 +102,7 @@ export function explain(message = "") {
 	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 5`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
 	if (message.includes("is busy")) return "All TIMP machines are busy. Wait a minute and ask again.";
-	if (message.includes("job 0x") || message.includes("streaming inference failed")) return CUT_OFF;
+	if (message.includes("job 0x") || message.includes("streaming inference failed") || message.includes("internal proxy error")) return CUT_OFF;
 	if (message.includes("USDC balance")) return "Your message was not sent, because the TIMP wallet has too little USDC. Run `/timp` to see how much to add, and where.";
 	if (message.includes("may still be locked"))
 		return "Your TIMP limit is held in deposits, for at most 2 hours. Wait, or raise it: `/timp limit` shows how.";

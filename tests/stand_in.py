@@ -16,6 +16,7 @@ ERRORS = {   # The codes and words of the real proxy.
     "none": (404, "no healthy provider available for model m", "model_not_found"),
     "empty": (402, "insufficient USDC balance for 0x1: 0", "insufficient_balance"),
     "limit": (402, "daily limit of 1000000 micro-USDC reached: 990000 used in the last 24 hours", "insufficient_budget"),
+    "crash": (500, "internal proxy error: division by zero", "internal_error"),   # The real one does not mark it.
 }
 
 
@@ -44,7 +45,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             out = json.dumps({"error": {"message": text, "type": code, "code": code}}).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
-            self.send_header("x-should-retry", "false")
+            if mode != "crash":
+                self.send_header("x-should-retry", "false")
             self.send_header("Content-Length", str(len(out)))
             self.end_headers()
             return self.wfile.write(out)
