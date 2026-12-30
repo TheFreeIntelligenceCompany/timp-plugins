@@ -193,9 +193,11 @@ class OneSource(unittest.TestCase):
             stream.result = () => result();
             for await (const event of stream);
             const last = await stream.result();
-            console.log(JSON.stringify([last.errorMessage, last.errorStatus ?? null, timp.classifyFailoverReason(last)]));"""
+            console.log(JSON.stringify([last.errorMessage, last.errorStatus ?? null, timp.classifyFailoverReason(last),
+                ['terminated', 'fetch failed', 'Stream ended without finish_reason', 'read ECONNRESET'].map((errorMessage) => timp.classifyFailoverReason({{ errorMessage }}))]));"""
         run = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=20)
-        text, status, reason = json.loads(run.stdout or "[0,0,0]")
+        text, status, reason, broken = json.loads(run.stdout or "[0,0,0,0]")
+        self.assertEqual(broken, ["format"] * 4)       # After a broken connection, a repeated request could be a second payment.
         self.assertIn("type `openclaw timp limit 2`", str(text), run.stderr)
         self.assertEqual((status, reason), (None, "format"))
 

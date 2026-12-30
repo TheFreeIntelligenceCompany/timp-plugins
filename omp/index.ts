@@ -2,6 +2,9 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { AssistantMessageEventStream, streamSimple } from "@oh-my-pi/pi-ai";
 import { CONTEXT, COST, DESCRIPTION, MAX_TOKENS, MODEL, NOWHERE, command, complete, endpoint, relay } from "../shared/timp.mjs";
 
+// Each request is a payment, so OMP must not repeat one by itself: not after an error, and not after an empty answer.
+const ONCE = { maxHttpAttempts: 1, acceptEmptyResponse: true };
+
 export default function (pi: ExtensionAPI) {
 	pi.registerProvider("timp", {
 		baseUrl: NOWHERE,
@@ -11,7 +14,7 @@ export default function (pi: ExtensionAPI) {
 			const outer = new AssistantMessageEventStream();
 			endpoint()
 				.then(({ baseUrl, apiKey }) =>
-					relay(streamSimple({ ...model, api: "openai-completions", baseUrl } as any, context, { ...options, apiKey }), outer),
+					relay(streamSimple({ ...model, api: "openai-completions", baseUrl } as any, context, { ...options, apiKey, ...ONCE }), outer),
 				)
 				.catch((error) => outer.fail(error));
 			return outer;

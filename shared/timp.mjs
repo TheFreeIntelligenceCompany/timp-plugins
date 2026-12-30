@@ -117,7 +117,9 @@ export async function relay(inner, outer) {
 	for await (const event of inner) {
 		if (event.type === "error") {
 			const text = explain(event.error.errorMessage);
-			if (text !== event.error.errorMessage) event.error.errorStatus = undefined; // OMP repeats a request by its status.
+			// OMP decides by these fields whether to repeat a request.
+			if (text !== event.error.errorMessage)
+				Object.assign(event.error, { errorStatus: undefined, errorId: undefined, errorClassificationMessage: undefined });
 			event.error.errorMessage = text;
 		}
 		outer.push(event);
