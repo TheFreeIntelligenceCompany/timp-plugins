@@ -86,7 +86,7 @@ All of these are fixed, except two that belong to the agent. dsh shows no comman
 
 ### The second walk
 
-Pi, OMP and OpenClaw were supposed to be the same, because they print the same text. They were not. For the errors we used a stand-in for `timp` that sends TIMP's errors or breaks the connection, so a test costs nothing and we can count the requests.
+Pi, OMP and OpenClaw were supposed to be the same, because they print the same text. They were not. For the errors we used [a stand-in for `timp`](../tests/stand_in.py) that sends TIMP's errors or breaks the connection, so a test costs nothing and we can count the requests.
 
 | What we saw | Fix |
 |---|---|
@@ -95,6 +95,8 @@ Pi, OMP and OpenClaw were supposed to be the same, because they print the same t
 | dsh showed "Request quota exhausted" for an empty wallet | Our errors have the code `TIMP`, which dsh does not replace |
 | OpenClaw showed "billing problem" for a reached limit | The status 402 is removed from the error |
 | The status did not show what is left of the limit. Three of four reviewers asked for it | It shows it, counted as TIMP does |
+
+For the status, three designers made competing versions and three judges scored them. The best order won, but one judge found that its numbers were not always true, so it uses the numbers of another version. It has 8 lines instead of 12, and what you can still spend comes first.
 
 To add an agent, break the connection before, at the start of and in the middle of an answer, and count the requests. Reading the source was not enough: we had missed this in four agents.
 

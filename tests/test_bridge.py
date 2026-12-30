@@ -1,4 +1,6 @@
 """Run: python3 -m unittest discover tests. Uses no network, no wallet and no money."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -176,11 +178,25 @@ class OneSource(unittest.TestCase):
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
-        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or set aside in 24 hours. To continue, type `/timp limit 5`.")
+        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or set aside in 24 hours. To continue, type `/timp limit 5`, or wait: what is set aside is usually free within 2 hours.")
         manifest = json.loads((ROOT / "openclaw.plugin.json").read_text())["modelCatalog"]["providers"]["timp"]["models"][0]
         self.assertEqual(manifest["id"], bridge.MODEL)
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
         self.assertIn(bridge.MODEL, py)
+
+    def test_status_fits_and_adds_up(self):
+        deposit = {"deposit_micro_usdc": 560_000, "remaining_micro_usdc": 249_999, "seconds_remaining": 7190, "model": bridge.MODEL}
+        now = {"chain_id": 8453, "usdc_balance_micro": 22_389_999, "eth_balance_wei": 10**15, "active_channels": [deposit],
+               "total_remaining_micro_usdc": 249_999, "expired_micro_usdc": 90_000, "credit_micro_usdc": 0}
+        for limit, used, first, free in ((1, 300_000, "TIMP is ready", "0.44"), (1, 950_000, "too little", "0.05"), (0.6, 0, "TIMP is ready", "0.24")):
+            said = io.StringIO()
+            with mock.patch.multiple(bridge, require_ready=lambda: "k", address_of=lambda _: "0x" + "1" * 40, wallet_status=lambda _: now, outdated=lambda: False,
+                                     limit_usd=lambda: limit, used_today=lambda *_: used), mock.patch.dict(os.environ, TIMP_COMMAND="openclaw timp"), contextlib.redirect_stdout(said):
+                bridge.status(None)
+            self.assertIn(first, said.getvalue().splitlines()[0])
+            self.assertIn(f"Limit    {free} USD left of {limit:g} USD", said.getvalue())
+            self.assertIn("Balance  22.38 USDC", said.getvalue())
+            self.assertLessEqual(max(map(len, said.getvalue().splitlines())), 78, said.getvalue())
 
     def test_hermes_does_not_continue_a_broken_answer(self):
         """Hermes buys the rest of a broken answer by itself, unless the stream ends as a complete one."""

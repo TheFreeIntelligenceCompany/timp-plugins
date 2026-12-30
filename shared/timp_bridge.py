@@ -264,6 +264,10 @@ def higher(limit: float) -> int:
     return min(1000, max(5, round(2 * limit)))
 
 
+def cents(micro: float) -> str:
+    return f"{micro // 10_000 / 100:.2f}"
+
+
 def used_today(key: Path, chain: int) -> int:
     """What TIMP counts for the limit: the price of each answer, or its highest price while that is not known."""
     rows = csv.DictReader(io.StringIO(timp("export", "--rpc-url", "http://127.0.0.1:1", key=key)))   # Without the chain: fast.
@@ -287,34 +291,33 @@ def status(_args) -> None:
     usdc, wei, limit = now["usdc_balance_micro"], now["eth_balance_wei"], limit_usd()
     funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
-    # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
+    # The order is: does it work, how much can I spend, where is my money, what now. At most 78 columns, because
+    # Hermes breaks a longer line in the middle of a word. Amounts are rounded down, so no line promises too much.
+    today = limit * 1e6 - used_today(key, now["chain_id"])
     room = max([limit * 1e6 - paid_in(now)] + [deposit["remaining_micro_usdc"] for deposit in now["active_channels"] if deposit["model"] == MODEL])
-    left = min(room, limit * 1e6 - used_today(key, now["chain_id"]))
+    left = min(room, today)
     full = left < 80_000                     # One request of an agent can reserve 0.07 USD.
+    ends = max([int(deposit["seconds_remaining"]) for deposit in now["active_channels"]], default=0)
+    ends = f"{ends // 3600} h {ends % 3600 // 60:02d} min"
     say("TIMP needs money" if need else "TIMP is ready, but too little of your limit is left" if full else "TIMP is ready")
-    say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")
+    say(f"  Limit    {cents(max(0, left))} USD left of {limit:g} USD in 24 hours")
+    say(f"  Balance  {cents(usdc)} USDC (1 USDC = 1 USD)" + (f", {eth(wei)} for network fees" if wei < MIN_ETH_WEI else ""))
     if now["active_channels"]:
-        last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
-        # TIMP reserves the highest price of an answer until the machine settles it, so less is free for a while.
-        say(f"  Deposit  {usd(paid_in(now))} set aside for answers, not in the balance.")
-        say(f"           {usd(locked)} of it can be spent now, the rest is used or reserved.")
-        say(f"           What is left goes back to the wallet after {last // 3600} h {last % 3600 // 60:02d} min")
+        say(f"  Deposit  {cents(locked)} USDC free of {cents(paid_in(now))}. The rest paid for answers or is held.")
+        say(f"           What is left returns after {ends}, when TIMP runs")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
     if back >= 10_000:                       # TIMP leaves less than a cent until a withdrawal.
-        say(f"  Coming   {usd(back)} from old deposits, with your next question")
-    say(f"  Limit    {limit:g} USD in 24 hours, {max(0, left / 1e6):.2f} USD of it is left")
-    say("  Price    0.30 USD per million tokens in, 1.20 out.")
-    say("           A short question in a new chat costs less than 0.01 USD")
-    say(f"  Wallet   {address} on Base")
-    say()
+        say(f"  Coming   {cents(back)} USDC from old deposits, when TIMP runs")
     if need:
-        say(f"Next: send {' and '.join(need)}")
+        say("  Price    A short question in a new chat costs less than 0.01 USD")
+        say(f"\nNext: send {' and '.join(need)}")
         say(f"      to {address}")
-        say("      An exchange can send both. Choose the Base network.")
-        say("      Then run /timp again.")
-    elif full:
-        say(f"Next: run /timp limit {higher(limit)}, or wait. Each answer holds its highest price")
-        say("      for a while, at most 2 hours. What you spent counts for 24 hours.")
+        say("      An exchange can send this. Choose the Base network.")
+        return say("      Then run /timp again.")
+    say(f"  Wallet   {address} on Base\n")
+    if full:
+        say(f"Next: run /timp limit {higher(limit)}, or wait{f' {ends}' if today >= 80_000 else ''}. Each answer holds its")
+        say("      highest price until it is settled. What you spent counts for 24 hours.")
     elif outdated():
         say("Next: run /timp setup to update the verifier.")
     else:

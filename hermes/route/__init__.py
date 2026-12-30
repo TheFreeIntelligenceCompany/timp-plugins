@@ -82,7 +82,7 @@ def explain(body):
     if daily:
         limit, used = (int(micro) / 1e6 for micro in daily.groups())
         return (f"TIMP limit reached: {used:.2f} of {limit:g} USD used or set aside in 24 hours. "
-                f"To continue, type `/timp limit {min(1000, max(5, math.ceil(used + limit)))}`.")
+                f"To continue, type `/timp limit {min(1000, max(5, math.ceil(used + limit)))}`, or wait: what is set aside is usually free within 2 hours.")
     if "USDC balance" in message:
         return "Your message was not sent, because the TIMP wallet has too little USDC. Run `/timp` to see how much to add, and where."
     if "may still be locked" in message:
