@@ -87,6 +87,8 @@ Then start `omp`.
 openclaw plugins install git:github.com/TheFreeIntelligenceCompany/timp-plugins
 ```
 
+OpenClaw asks you to confirm a plugin from GitHub.
+
 ```sh
 openclaw config set agents.defaults.model.primary timp/Jaython/Qwen4-35B-A3B-FP8-Uncensored
 ```
@@ -147,7 +149,7 @@ The software that must run on the machine is listed by SHA-256 in [`shared/polic
 | Pi | `pi update git:github.com/TheFreeIntelligenceCompany/timp-plugins` |
 | OMP | the install command again |
 | OpenClaw | `openclaw plugins update timp`, then restart the gateway |
-| DeepSeek Harness | `dsh plugin --profile web update timp-plugins` |
+| DeepSeek Harness | the install command again |
 
 Then restart the agent and type `/timp setup`.
 
