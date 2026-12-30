@@ -64,8 +64,8 @@ class Bridge(unittest.TestCase):
             proofs = Path(home, ".timp/agent/proofs")
             proofs.mkdir(parents=True)
             (proofs / "11.json").write_text(json.dumps({"last_receipt": RECEIPT, "pinned_providers": [PIN]}))
-            self.assertIn("0xjob", run(home, "proof", "--owner", "11")[1])
-            self.assertIn("0xjob", run(home, "proof")[1])
+            self.assertIn("0.001281", run(home, "proof", "--owner", "11")[1])
+            self.assertIn("0.001281", run(home, "proof")[1])
             self.assertEqual(run(home, "proof", "--owner", "12")[0], 1)
 
     def test_proof_is_asked_with_the_token(self):
@@ -88,7 +88,7 @@ class Bridge(unittest.TestCase):
 
     def test_withdraw_sends_only_after_the_whole_word_confirm(self):
         old = {"unused_micro_usdc": 2_000_000, "credit_micro_usdc": None}
-        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0,
+        status = {"usdc_balance_micro": 1_000_000, "expired_micro_usdc": 0, "credit_micro_usdc": 0, "total_remaining_micro_usdc": 0, "eth_balance_wei": 0,
                   "other_contracts": [old]}
         calls, to = [], "0x" + "1" * 40
         def fake(*args, **_):
@@ -102,6 +102,32 @@ class Bridge(unittest.TestCase):
                 self.assertEqual(sent, word == ["--confirm"], word)
                 if not word:                       # Money in an older payment contract goes too, so the preview says so.
                     self.assertIn("2.00 USDC", " ".join(said))
+
+    def test_a_new_limit_lets_the_current_answer_finish(self):
+        """The harness is told to start a new proxy, and the old one stays for the answer that is on its way."""
+        with tempfile.TemporaryDirectory() as home:
+            bin = Path(home, ".local/bin")
+            bin.mkdir(parents=True)
+            (bin / "timp").write_text("#!/bin/sh\necho $$ > $HOME/pid\necho export OPENAI_BASE_URL=http://127.0.0.1:9/v1\nexec sleep 60\n")
+            (bin / "nvattest").write_text("#!/bin/sh\n")
+            for file in bin.iterdir():
+                file.chmod(0o755)
+            state = Path(home, ".timp/agent")
+            state.mkdir(parents=True)
+            (state / "wallet.key").write_text("x")
+            (state / "config.json").write_text(json.dumps({"wallet": str(state / "wallet.key")}))
+            proxy = subprocess.Popen([sys.executable, ROOT / "shared/timp_bridge.py", "proxy", "--owner", "7"], text=True,
+                                     env={"HOME": home, "PATH": f"{bin}:/usr/bin:/bin"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            self.assertIn("base_url", json.loads(proxy.stdout.readline()))
+            self.assertTrue((state / "run/7.json").exists())
+            run(home, "limit", "5")
+            self.assertEqual(json.loads(proxy.stdout.readline()), {"replaced": True})
+            self.assertFalse((state / "run/7.json").exists())
+            os.kill(int(Path(home, "pid").read_text()), 0)     # Raises if the child has ended.
+            self.assertIsNone(proxy.poll())
+            proxy.stdin.close()                                # The harness ends.
+            proxy.wait(15)
+            proxy.stdout.close()
 
     def test_two_changes_at_once_both_stay(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(bridge, "STATE", Path(home)):
@@ -122,12 +148,12 @@ class OneSource(unittest.TestCase):
     def test_money_errors_and_model_facts_match(self):
         js, py = (ROOT / "shared/timp.mjs").read_text(), (ROOT / "hermes/route/__init__.py").read_text()
         def fixed(text):
-            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|The answer.*?)";?$', text, re.M)}
-        self.assertEqual(len(fixed(js)), 6)
+            return {s.replace("\\`", "`") for s in re.findall(r'return "(The TIMP wallet.*?|Earlier.*?|All TIMP.*?|Your TIMP.*?|No TIMP.*?|The answer.*?)";?$', text, re.M)}
+        self.assertEqual(len(fixed(js)), 7)
         self.assertEqual(fixed(js), fixed(py))
         code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => console.log(m.explain(process.argv[1])))"
         said = subprocess.run(["node", "-e", code, "daily limit of 1000000 micro-USDC reached: 990000 used in"], capture_output=True, text=True).stdout
-        self.assertEqual(said.strip(), "This would go over your TIMP limit: 0.99 of 1 USD used in 24 hours. Raise it with `/timp limit 2`.")
+        self.assertEqual(said.strip(), "TIMP limit reached: 0.99 of 1 USD used or held in deposits in 24 hours. To continue, type `/timp limit 2`.")
         manifest = json.loads((ROOT / "openclaw.plugin.json").read_text())["modelCatalog"]["providers"]["timp"]["models"][0]
         self.assertEqual(manifest["id"], bridge.MODEL)
         self.assertIn(f'MODEL = "{bridge.MODEL}"', js)
@@ -138,10 +164,11 @@ class OneSource(unittest.TestCase):
         code = f"""
             const {{ NOWHERE }} = await import('{(ROOT / 'shared/timp.mjs').as_uri()}');
             const {{ apply }} = await import('{(ROOT / 'dsh/index.js').as_uri()}');
-            let hook, address;
+            let hook, address, skill;
             apply({{ piAiProviders: {{ register: (_, r) => (address = r.baseURL, {{ replace: (r) => (address = r.baseURL) }}) }},
-                on: (_, f) => (hook = f), commands: {{ register() {{}} }}, skills: {{ register() {{}} }} }});
+                on: (_, f) => (hook = f), commands: {{ register() {{}} }}, skills: {{ register: (s) => (skill = s) }} }});
             const llm = {{ stream(o) {{ const used = address; return hook.call(llm, o, async function* () {{ yield {{ type: used }}; }}); }} }};
+            for (const key of ["name", "description", "source", "content"]) if (!skill[key]?.trim) throw new Error("dsh cannot load a skill without " + key);
             const used = [];
             for (let i = 0; i < 2; i++) for await (const chunk of llm.stream({{ provider: 'timp' }})) used.push(chunk.type);
             console.log(JSON.stringify([process.env.NO_PROXY, process.env.no_proxy, NOWHERE, used]));

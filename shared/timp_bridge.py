@@ -42,6 +42,7 @@ INSTALLER_SHA256 = "31d46eb59e4d69e1ee2f9b6366b5c576955d64c741432c14109389423ed1
 INSTALLER = ("https://raw.githubusercontent.com/TheFreeIntelligenceCompany/"
              f"tee-inference-marketplace-protocol/{TIMP_COMMIT}/install.sh")
 DEFAULT_LIMIT_USD = 1.0
+DRAIN_SECONDS = 600             # The longest that an agent waits for one answer.
 MAX_PRICE_USD = "1.20"                    # per million tokens. A machine that asks more is refused.
 MIN_ETH_WEI = 10**13                      # about 5 deposits at December 2026 prices
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
@@ -172,12 +173,18 @@ def say(text: str = "") -> None:
     print(text.replace("/timp ", os.environ.get("TIMP_COMMAND", "/timp") + " "), flush=True)
 
 
+def progress(text: str) -> None:
+    """Only `hermes timp` shows lines while a command runs. Elsewhere this line would come late, above the result."""
+    if os.environ.get("TIMP_COMMAND") == "hermes timp":
+        say(text + "\n")
+
+
 def install_verifier() -> None:
     system = (platform.system(), platform.machine())
     if system not in (("Darwin", "arm64"), ("Linux", "x86_64")):
         raise Problem(f"TIMP cannot check GPU machines from {system[0]} {system[1]}.",
                       "Use a Mac with Apple silicon, or Linux on x86-64.")
-    say("Installing the verifier (2 to 3 minutes, no sudo)...")
+    progress("Installing the verifier (2 to 3 minutes, no sudo)...")
     try:
         with urllib.request.urlopen(INSTALLER, timeout=30) as response:
             script = response.read()
@@ -198,9 +205,27 @@ def install_verifier() -> None:
 
 
 def setup(_args) -> None:
-    ours = STATE / "installed"                # A verifier that somebody else installed stays, if it can do the work.
-    if verifier_missing() or (ours.read_text() != TIMP_COMMIT if ours.exists() else
-                              subprocess.run([str(timp_bin()), "key", "address", "--help"], capture_output=True).returncode):
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(STATE / "setup.lock", "w") as lock:       # Two installers at once would break each other's work.
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Problem("Setup is already running. It takes 2 to 3 minutes.", "Wait, then run `/timp`.")
+        set_up()
+    say(f"Your wallet key: {wallet_key()}")
+    say("Keep a copy. Without that file, the money is lost.\n")
+    status(None)
+
+
+def outdated() -> bool:
+    """A verifier that somebody else installed stays, if it can do the work."""
+    ours = STATE / "installed"
+    return ours.read_text() != TIMP_COMMIT if ours.exists() else bool(
+        subprocess.run([str(timp_bin()), "key", "address", "--help"], capture_output=True).returncode)
+
+
+def set_up() -> None:
+    if verifier_missing() or outdated():
         install_verifier()
     key = wallet_key()
     if key is None:
@@ -209,12 +234,11 @@ def setup(_args) -> None:
         if key is None:
             timp("key", "new", str(own))
             key = own
-            say(f"Made a new wallet. Its key is {own}. If you lose this file, you lose the money.")
+            say("Made a new wallet.")
         elif key == typo:
             say("Using the wallet that you already have from Typo.")
         address_of(key)                    # An empty or broken file stops here, before it is chosen.
         change_config(wallet=str(key))
-    status(None)
 
 
 def address_of(key: Path) -> str:
@@ -241,24 +265,31 @@ def status(_args) -> None:
     usdc, wei, limit = now["usdc_balance_micro"], now["eth_balance_wei"], limit_usd()
     funds = usdc + locked + now["expired_micro_usdc"] + now["credit_micro_usdc"]
     need = (["1 to 5 USDC"] if funds < 100_000 else []) + (["about 0.0005 ETH (it pays network fees)"] if wei < MIN_ETH_WEI else [])
+    # At most 78 columns and one fact on each line. Hermes breaks a longer line in the middle of a word.
     say("TIMP needs money" if need else "TIMP is ready")
-    say(f"  Wallet   {address} on Base")
-    say(f"  Balance  {usd(usdc)}, {eth(wei)}")
+    say(f"  Balance  {usd(usdc)}, plus {eth(wei)} for network fees")
     if locked:
         last = max(int(c["seconds_remaining"]) for c in now["active_channels"])
-        say(f"  Deposit  {usd(locked)}, unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
+        say(f"  Deposit  {usd(locked)} held for answers, not in the balance.")
+        say(f"           The unused part returns after {last // 3600} h {last % 3600 // 60:02d} min")
     back = now["expired_micro_usdc"] + now["credit_micro_usdc"]
     if back:
-        say(f"  Coming   {usd(back)} from old deposits, returns by itself the next time you use TIMP")
-    say(f"  Limit    at most {limit:g} USD in 24 hours, deposits included (change: /timp limit {limit * 2:g})")
-    say("  Price    0.30 USD per million tokens in, 1.20 out. A short answer costs less than 0.01")
+        say(f"  Coming   {usd(back)} from old deposits, with your next question")
+    say(f"  Limit    {limit:g} USD in 24 hours, deposits included")
+    say("  Price    0.30 USD per million tokens in, 1.20 out.")
+    say("           A short answer costs less than 0.01 USD")
+    say(f"  Wallet   {address} on Base")
     say()
     if need:
-        say(f"Next: send {' and '.join(need)} to {address}")
-        say("      An exchange can send both. Choose the Base network. Then run /timp again.")
+        say(f"Next: send {' and '.join(need)}")
+        say(f"      to {address}")
+        say("      An exchange can send both. Choose the Base network.")
+        say("      Then run /timp again.")
+    elif outdated():
+        say("Next: run /timp setup to update the verifier.")
     else:
-        say(f"Next: chat with the model {MODEL} from the provider timp.")
-        say("      /timp proof shows what was checked and what it cost.")
+        say("Next: ask something. If another model is selected, choose TIMP with /model.")
+        say("      Then /timp proof shows what was checked and what it cost.")
 
 
 def saved(folder: str, owner: int | None) -> list[dict]:
@@ -287,7 +318,7 @@ def ago(then: float) -> str:
 
 
 def proof(args) -> None:
-    # The proxy ends with the harness and when a setting changes. It leaves its last proof behind.
+    # The proxy ends with the harness and after a setting changes. It leaves its last proof behind.
     found = [data for data in map(ask_proof, saved("run", args.owner)) if data] + saved("proofs", args.owner)
     data = max(found, key=lambda data: data["last_receipt"].get("timestamp") or 0, default=None)
     if not data:
@@ -295,42 +326,50 @@ def proof(args) -> None:
     say(json.dumps(data, indent=2) if args.json else proof_text(data, data["last_receipt"]))
 
 
+def short(url: str) -> str:
+    """The host, with a long random name cut so that it fits on one line."""
+    return re.sub(r"^(\w{8})\w{8,}", r"\1...", re.sub(r"^https?://", "", url).rstrip("/"))
+
+
 def proof_text(data: dict, receipt: dict) -> str:
     url = str(receipt.get("provider_url") or "").rstrip("/")
     pin = next((p for p in data.get("pinned_providers", []) if p["url"] == url), None)
     checked = bool(pin and pin["trust_level"] == "verified_dcap_v4" and pin["policy_current"])
-    lines = ["The last TIMP answer came from a verified machine" if checked
-             else "NOT VERIFIED: the machine of the last TIMP answer has no current check"]
-    lines.append(f"  Machine  {url or 'unknown'}")
+    # Later answers can come from another model, so the first line says which answer this is.
+    when = f" ({ago(receipt['timestamp'])})" if receipt.get("timestamp") else ""
+    lines = [f"Your last TIMP answer{when} came from a verified machine" if checked
+             else f"NOT VERIFIED: the machine of your last TIMP answer{when} has no current check"]
     if checked:
-        lines.append(f"  Checked  {ago(pin['verified_at'])} on this computer: Intel TDX signature, exact software, NVIDIA GPU report")
-        lines.append(f"  Tied to  TLS key {str(pin['tls_pubkey_sha256'])[:20]}... Only that machine could read the prompt")
-    lines.append(f"  Model    {receipt.get('model')}")
+        lines += ["  Private  Only that machine could read the prompt",
+                  f"  Checked  {ago(pin['verified_at'])} on this computer: Intel TDX signature,",
+                  "           exact software, NVIDIA GPU report"]
     charge = receipt.get("actual_charge_micro_usdc")
-    lines.append(f"  Paid     {usd(int(charge)) if charge is not None else 'not known yet'}")
-    lines.append(f"  Receipt  job {receipt.get('job_id')}")
-    return "\n".join(lines + ["", "Everything that was checked: /timp proof --json"])
+    lines.append(f"  Paid     {usd(int(charge)) if charge is not None else 'not known yet'} for the last request")
+    lines.append(f"  Model    {receipt.get('model')}")
+    lines.append(f"  Machine  {short(url) or 'unknown'}")
+    return "\n".join(lines + ["", "Keys, receipt and full address: /timp proof --json"])
 
 
 def verify(_args) -> None:
     require_ready()
-    say("Checking every machine that sells this model. This costs nothing...")
+    progress("Checking every machine that sells this model...")
     found = timp("market", "check", "--all", MODEL, codes=(0, 1))   # 1: no machine passed. The table says why.
     rows = [line.split("\t") for line in found.splitlines() if line.count("\t") >= 3]
     good = [row for row in rows if row[-1].strip() == "ok"]
-    say(f"{len(good)} of {len(rows)} machines passed: Intel TDX signature, exact software, NVIDIA GPU report, price")
+    say(f"{len(good)} of {len(rows)} machine{'s' * (len(rows) != 1)} passed. This check is free")
     for row in rows:
-        say(f"  {'passed' if row in good else 'FAILED'}  {row[1]}" + ("" if row in good else f"  {row[-1]}"))
-    say("The only software that passes, by SHA-256:")
+        say(f"  {'passed' if row in good else 'FAILED'}  {short(row[1])}" + ("" if row in good else f"\n          {row[-1]}"))
+    say("Checked: Intel TDX signature, exact software, NVIDIA GPU report, price")
+    say("\nThe only software that passes, by SHA-256:")
     for image in sorted(set(re.findall(r"image: \S*/(\S+@sha256:[0-9a-f]{64})", Path(clean_env()["TIMP_MARKET_POLICY"]).read_text()))):
-        say(f"  {image}")
+        say("  " + image.replace("@sha256:", "\n    "))
     if not good:
-        raise Problem("No machine can be used now.", "Try again later. No money was spent.")
+        raise Problem("No machine can be used now.", "Update this plugin, then try again. No money was spent.")
 
 
 def limit(args) -> None:
     if args.value is None:
-        return say(f"The limit is {limit_usd():g} USD in 24 hours. Change it with: /timp limit {limit_usd() * 2:g}")
+        return say(f"The limit is {limit_usd():g} USD in 24 hours. To change it: /timp limit 5")
     try:
         value = round(float(args.value.lstrip("$")), 2)
     except ValueError:
@@ -356,23 +395,28 @@ def withdraw(args) -> None:
     if now["usdc_balance_micro"]:
         timp("withdraw", args.value, "--dry-run", key=key)   # Finds a mistyped address before anything moves.
     if not args.confirm:
-        say(f"Preview: {usd(now['usdc_balance_micro'])} would go to {args.value} on Base. Nothing was sent.")
+        say("Preview: nothing was sent")
+        say(f"  Amount   {usd(now['usdc_balance_micro'])} on Base")
         if back:
-            say(f"Up to {usd(back)} from old deposits is taken back first and goes with it.")
+            say(f"  Plus     up to {usd(back)} from old deposits")
+        say(f"  To       {args.value}")
         if now["total_remaining_micro_usdc"]:
-            say(f"{usd(now['total_remaining_micro_usdc'])} is still in a deposit. It can move after the deposit ends (at most 2 hours).")
-        return say(f"\nNext: to send it, run /timp withdraw {args.value} --confirm")
+            say(f"  Stays    {usd(now['total_remaining_micro_usdc'])} in a deposit. Withdraw again after")
+            say("           it ends, at most 2 hours from now")
+        say(f"  Stays    {eth(now['eth_balance_wei'])}. To move it, import the key file into a wallet app:")
+        say(f"           {key}")
+        return say(f"\nNext: to send it, run\n/timp withdraw {args.value} --confirm")
     if back:
         say(timp("reclaim", "--all-contracts", key=key, timeout=300).strip())
     say(timp("withdraw", args.value, key=key, timeout=300).strip())
 
 
-HELP = """/timp             is it ready, balance, next step
-/timp setup       install the verifier, make or find your wallet
-/timp verify      check the machines, free
-/timp proof       who answered last, what was checked, what it cost
-/timp limit 5     most USD to spend in 24 hours
-/timp withdraw 0xADDRESS   preview of sending your USDC there; add --confirm to send"""
+HELP = """/timp                     is it ready, balance, next step
+/timp setup               install the verifier, make or find your wallet
+/timp verify              check the machines, free
+/timp proof               who answered last, what was checked, the cost
+/timp limit 5             spend at most 5 USD in 24 hours
+/timp withdraw 0xADDRESS  preview of sending your USDC; --confirm sends it"""
 
 
 def show_help(_args) -> None:
@@ -385,7 +429,8 @@ def proxy(args) -> None:
     """Run `timp up` as a child until stdin closes, so that it always ends with the harness.
 
     Prints one JSON line: {"base_url", "api_key"} or {"error", "next"}. The port is one that the child
-    itself has bound, read from its own output, so another program cannot pose as the proxy."""
+    itself has bound, read from its own output, so another program cannot pose as the proxy.
+    Prints {"replaced": true} after a setting changed: the next request needs a new proxy."""
     key = require_ready()
     token = secrets.token_urlsafe(32)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -397,17 +442,25 @@ def proxy(args) -> None:
          "--budget-usd", usd_limit, "--daily-usd", usd_limit],
         env={**clean_env(), "TIMP_PROXY_TOKEN": token}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True)
     run_file = STATE / "run" / f"{args.owner or os.getpid()}.json"
+    at = {}                                  # {"base_url", "api_key"} when the child is ready.
+
+    def keep_proof():
+        data = ask_proof(at, timeout=3) if at and child.poll() is None else None
+        if data and all(data["last_receipt"]["timestamp"] >= old["last_receipt"]["timestamp"] for old in saved("proofs", args.owner)):
+            save_private(STATE / "proofs" / run_file.name, json.dumps(data))
+            for old in sorted((STATE / "proofs").glob("*.json"), key=lambda f: f.stat().st_mtime)[:-20]:
+                old.unlink(missing_ok=True)
+
+    def forget_address():
+        # After a change of settings, the next proxy of this harness uses the same file.
+        if run_file.exists() and json.loads(run_file.read_text()) == at:
+            run_file.unlink(missing_ok=True)
 
     def stop(*_):
         try:
-            if child.poll() is None and run_file.exists():
-                data = ask_proof(json.loads(run_file.read_text()), timeout=3)
-                if data:
-                    save_private(STATE / "proofs" / run_file.name, json.dumps(data))
-                    for old in sorted((STATE / "proofs").glob("*.json"), key=lambda f: f.stat().st_mtime)[:-20]:
-                        old.unlink(missing_ok=True)
-            run_file.unlink(missing_ok=True)
-        except (OSError, ValueError):
+            keep_proof()
+            forget_address()
+        except (OSError, ValueError, KeyError):
             pass                             # Another proxy was tidying up too. Ending the child matters more.
         finally:
             if child.poll() is None:
@@ -422,10 +475,16 @@ def proxy(args) -> None:
         stop()
 
     def end_when_settings_change():
-        while config() == settings:
+        while not at or config() == settings:
             time.sleep(0.5)
+        keep_proof()
+        forget_address()
+        say(json.dumps({"replaced": True}))   # The harness starts a new proxy, with the new settings, for the next request.
+        for _ in range(DRAIN_SECONDS // 2):   # An answer that is on its way is paid for. Let it finish.
+            time.sleep(2)
+            keep_proof()
         stop()
-        os._exit(0)                    # The harness starts a new proxy, with the new settings, for the next request.
+        os._exit(0)
 
     threading.Thread(target=end_with_harness, daemon=True).start()
     threading.Thread(target=end_when_settings_change, daemon=True).start()
@@ -445,8 +504,10 @@ def proxy(args) -> None:
             lines = (STATE / "proxy.log").read_text(errors="replace").strip().splitlines()
             raise Problem("The TIMP proxy did not start: " + re.sub(r"^(timp: )?error: ", "", lines[-1] if lines else "no message"),
                           "Run `/timp`.")
-        save_private(run_file, json.dumps({"base_url": url, "api_key": token}))
-        say(json.dumps({"base_url": url, "api_key": token}))
+        address = {"base_url": url, "api_key": token}
+        save_private(run_file, json.dumps(address))
+        say(json.dumps(address))
+        at.update(address)
         for _ in child.stdout:
             pass
         child.wait()

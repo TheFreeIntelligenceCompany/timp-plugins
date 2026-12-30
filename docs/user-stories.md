@@ -75,7 +75,7 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-112: Set a spending limit
 
 - **Who:** B, C
-- **Result:** `/timp limit 5`. Default 1 USD in 24 hours. Applies from the next message.
+- **Result:** `/timp limit 5`. Default 1 USD in 24 hours. Applies from the next message. An answer that is on its way in another window still arrives.
 - **Checked:** Live in all five; unit tests
 
 ### STORY-113: Reach the limit or run out of money, and recover
@@ -87,20 +87,20 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-114: No machine is free or passes
 
 - **Who:** B
-- **Result:** The prompt is not sent. The message says to wait or to run `/timp verify`.
+- **Result:** The prompt is not sent. The message says to run `/timp verify`, and that says to update the plugin.
 - **Checked:** From code; not seen live
 
 ### STORY-115: Try to chat before setup
 
 - **Who:** A
 - **Result:** The error says to run `/timp setup`.
-- **Checked:** Live in Hermes and Pi
+- **Checked:** Live in Hermes, Pi and dsh
 
 ### STORY-116: Ask the agent for help with TIMP
 
 - **Who:** A
 - **Result:** The skill `timp-private-inference` in every agent.
-- **Checked:** Live in Hermes
+- **Checked:** Live in Hermes and dsh
 
 ### STORY-117: Strangers in a group chat cannot reach the wallet
 
@@ -141,8 +141,8 @@ Persona A: a developer new to TIMP. B: a returning user. C: a careful user who w
 ### STORY-123: Quit, and nothing keeps running
 
 - **Who:** B
-- **Result:** The proxy ends with the agent.
-- **Checked:** Live in all five: no process left
+- **Result:** The proxy ends with the agent. Hermes itself keeps a background service after `/quit`, and with it the proxy, until `hermes gateway stop`. It spends nothing without a question.
+- **Checked:** Live in all five
 
 ### STORY-124: Come back after a month, or update
 

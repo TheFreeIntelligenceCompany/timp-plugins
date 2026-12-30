@@ -47,5 +47,5 @@ export function apply(ctx) {
 	});
 	const path = fileURLToPath(new URL("../skills/timp-private-inference/SKILL.md", import.meta.url));
 	const [, head, content] = readFileSync(path, "utf8").split(/^---$/m);
-	ctx.skills.register({ name: "timp-private-inference", description: head.match(/^description: (.*)$/m)[1], content: content.trim(), path });
+	ctx.skills.register({ name: "timp-private-inference", source: "runtime", description: head.match(/^description: (.*)$/m)[1], content: content.trim(), path });
 }

@@ -17,6 +17,7 @@ process.env.NO_PROXY = process.env.no_proxy = direct;
 const BRIDGE = fileURLToPath(new URL("./timp_bridge.py", import.meta.url));
 const NO_PYTHON = "TIMP needs Python 3.9 or later as `python3`.";
 let running;
+let live;
 
 /** The local proxy of this process, as { baseUrl, apiKey }. Starts it if needed. Throws text for the user. */
 export function endpoint() {
@@ -31,15 +32,21 @@ function start() {
 	return new Promise((resolve, reject) => {
 		// The proxy ends when its stdin closes, so it always ends with this process.
 		const child = spawn("python3", [BRIDGE, "proxy", "--owner", String(process.pid)], { stdio: ["pipe", "pipe", "ignore"] });
+		live = child;
+		const forget = () => {
+			if (live === child) running = undefined; // A newer proxy can already be running.
+		};
 		let text = "";
 		child.on("error", () => reject(new Error(NO_PYTHON)));
 		child.on("exit", () => {
-			running = undefined;
+			forget();
 			reject(new Error("The TIMP proxy stopped. Run `/timp`."));
 		});
 		child.stdout.on("data", (data) => {
 			text += data;
 			if (!text.includes("\n")) return;
+			// A second line: a setting changed. This proxy finishes its answers, and the next request starts a new one.
+			if (text.includes("\n", text.indexOf("\n") + 1)) return forget();
 			const answer = JSON.parse(text.slice(0, text.indexOf("\n")));
 			if (answer.error) return reject(new Error(`${answer.error} ${answer.next}`));
 			for (const part of [child, child.stdin, child.stdout]) part.unref?.(); // Let the harness exit. Bun has no unref on pipes.
@@ -69,7 +76,7 @@ export function explain(message = "") {
 	const daily = message.match(/daily limit of (\d+) micro-USDC reached: (\d+) used/);
 	if (daily) {
 		const [limit, used] = daily.slice(1).map((micro) => micro / 1e6);
-		return `This would go over your TIMP limit: ${used.toFixed(2)} of ${limit} USD used in 24 hours. Raise it with \`/timp limit ${Math.max(1, limit * 2)}\`.`;
+		return `TIMP limit reached: ${used.toFixed(2)} of ${limit} USD used or held in deposits in 24 hours. To continue, type \`/timp limit ${Math.max(1, Math.ceil(used + limit))}\`.`;
 	}
 	if (message.includes("exceeds configured budget")) return "Your TIMP limit is too low for this message. Raise it with `/timp limit 1`.";
 	// These errors name a job, and TIMP may already have paid for it. The words that agents take as "try again" are left out.
@@ -79,6 +86,8 @@ export function explain(message = "") {
 	if (message.includes("USDC balance")) return "The TIMP wallet has too little USDC. Run `/timp` to see what to send, and where.";
 	if (message.includes("may still be locked"))
 		return "Earlier deposits use up your TIMP limit. Raise it with `/timp limit`, or wait until they return.";
+	if (/no (\w+ )*provider (offers|available)/.test(message))
+		return "No TIMP machine can be used now, so your message was not sent. `/timp verify` shows why.";
 	if (message.includes("no ETH")) return "The TIMP wallet has no ETH for network fees. Run `/timp` to see where to send some.";
 	return message;
 }
