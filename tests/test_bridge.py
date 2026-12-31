@@ -154,6 +154,41 @@ print(sum(not subprocess.run(["ps", "-p", pid], stdout=subprocess.DEVNULL).retur
                 self.assertNotEqual(keys[0], keys[2])
                 self.assertEqual(alive, 2)
 
+    def test_a_limit_lowered_while_the_proxy_starts_counts_for_the_first_request(self):
+        source = (ROOT / "hermes/route/__init__.py").read_text()
+        with tempfile.TemporaryDirectory() as home:
+            config = Path(home, "config.json")
+            config.write_text("5")
+            answers = iter(["old", str(config.stat().st_mtime_ns)])
+            started = []
+
+            def start(*_, **__):
+                started.append(1)
+                line = json.dumps({"api_key": len(started), "config": str(config), "settings": next(answers)})
+                return mock.Mock(poll=lambda: None, stdout=io.StringIO(line + "\n"))
+            names = dict(threading=threading, subprocess=mock.Mock(Popen=start), sys=sys, os=os, json=json, Path=Path, BRIDGE="")
+            exec(source[source.index("_lock ="):source.index("def prepare")], names)
+            self.assertEqual(names["endpoint"]()["api_key"], 2)
+            self.assertEqual(len(names["_replaced"]), 1)      # The first one is kept, so that it ends with us.
+
+    def test_a_withdrawal_that_times_out_is_not_called_failed(self):
+        late = subprocess.TimeoutExpired("timp", 1, output=b"sent 0xabc")
+        with mock.patch.multiple(bridge, timp_bin=lambda: Path("timp"), clean_env=dict), mock.patch.object(bridge.subprocess, "run", side_effect=late):
+            with self.assertRaisesRegex(bridge.Problem, "may have been sent. sent 0xabc"):
+                bridge.timp("withdraw", "0x1")
+            with self.assertRaisesRegex(bridge.Problem, "did not answer in time.$"):
+                bridge.timp("status")
+            with self.assertRaisesRegex(bridge.Problem, "did not answer in time.$"):
+                bridge.timp("withdraw", "0x1", "--dry-run")
+
+    def test_a_proxy_that_prints_nonsense_does_not_end_the_agent(self):
+        code = f"import('{(ROOT / 'shared/timp.mjs').as_uri()}').then(m => m.endpoint()).catch(e => {{ console.log(e.message); process.exit(); }})"
+        with tempfile.TemporaryDirectory() as bin:
+            Path(bin, "python3").write_text("#!/bin/sh\necho Traceback\ncat\n")
+            Path(bin, "python3").chmod(0o755)
+            done = subprocess.run(["node", "-e", code], env={**os.environ, "PATH": f"{bin}:{os.environ['PATH']}"}, capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.stdout, "The TIMP proxy did not start. Run `/timp`.\n", done.stderr)
+
     def test_two_changes_at_once_both_stay(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(bridge, "STATE", Path(home)):
             threads = [threading.Thread(target=bridge.change_config, kwargs={f"k{i}": i}) for i in range(20)]
@@ -203,7 +238,7 @@ class OneSource(unittest.TestCase):
         source = (ROOT / "hermes/route/__init__.py").read_text()
         broken = type("TransportError", (Exception,), {})
         httpx = mock.Mock(SyncByteStream=type("S", (), {}), AsyncByteStream=type("A", (), {}), TransportError=broken)
-        space = {"httpx": httpx, "json": json, "explain": lambda body: "CUT"}
+        space = {"httpx": httpx, "json": json, "re": re, "explain": lambda body: "CUT"}
         exec(source[source.index("BROKEN = "):source.index("def final(")], space)
         text = b'data: {"id": "1", "choices": [{"delta": {"content": "Hi"}}]}\n\n'
         done, error = b"data: [DONE]\n\n", b'data: {"error": {"message": "job 0x"}}\n\n'
@@ -232,6 +267,36 @@ class OneSource(unittest.TestCase):
             self.assertIn(b'CUT"}, "finish_reason": "stop"', read(text, tool, *end), end)
             self.assertNotIn(b"tool_calls", read(tool, *end), end)
             self.assertIn(b"timp_refused", read(tool, *end), end)
+
+        # At the token cap, Hermes repeats half a tool call up to 4 times, with a larger cap that TIMP does not sell.
+        cap = last.replace(b"tool_calls\"}", b"length\"}")
+        self.assertIn(b'"finish_reason": "length"', cap)
+        self.assertNotIn(b"tool_calls", read(text, tool, cap, done))
+        self.assertIn(b'too long for one TIMP answer', read(text, tool, cap, done))
+        self.assertIn(b"timp_refused", read(tool, cap, done))
+        self.assertEqual(read(text, cap, done), text + cap + done)         # Text goes on where it stopped.
+        thought = b'data: {"choices": [{"delta": {"content": "<think>Hm"}, "finish_reason": "stop"}]}\n\n'
+        self.assertIn(b"empty answer", read(thought, done))
+        half = tool.replace(b'"index": 0', b'"index": 0, "function": {"arguments": "{\\"path"}')
+        self.assertIn(b"too long", read(half, last, done))                 # Half a call, although it says that it is whole.
+
+        def one(reason, **message):
+            return space["unusable"](json.dumps({"choices": [{"message": message, "finish_reason": reason}]}))
+        call = [{"function": {"arguments": '{"a": 1}'}}]
+        self.assertEqual([one("stop", content="Hi"), one("length", content="Hi"), one("tool_calls", tool_calls=call)], [None] * 3)
+        self.assertTrue(all((one("stop", content=" "), one("length", tool_calls=call), one("tool_calls", tool_calls=[{"function": {"arguments": "{"}}]), space["unusable"]("x"))))
+        self.assertIn(b"timp_refused", read(b'data: {"choi\n\n'))          # Not JSON: no error that Hermes would repeat.
+
+    def test_hermes_never_gives_a_private_prompt_to_a_fallback_model(self):
+        """Hermes moves to a normal provider after any failure whose verdict does not decline it."""
+        source = (ROOT / "hermes/route/__init__.py").read_text()
+        space = {}
+        exec(source[source.index("def classify("):source.index("plugin.model_provider(")], space)
+        for status, code in ((402, "timp_refused"), (429, "provider_busy"), (502, "tls_pin_mismatch"), (400, "unsupported_content"), (409, "idempotency_conflict"), (None, "")):
+            verdict = space["classify"](Exception("x"), status_code=status, error_code=code, message="x", body={"error": {"message": "x"}})
+            self.assertTrue(verdict["error_context"]["hook_declines_fallback"], (status, code))
+            self.assertTrue(verdict["error_context"]["hook_declines_rotation"], (status, code))
+            self.assertEqual(verdict["retryable"], status == 429, (status, code))   # The others may be paid, or fail again, for minutes.
 
     def test_openclaw_shows_our_sentence_for_a_refused_payment(self):
         """With the status 402, OpenClaw says "billing problem". It also replaces functions of the stream after we did."""

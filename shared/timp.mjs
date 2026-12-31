@@ -53,7 +53,13 @@ function start() {
 		child.stdout.on("data", (data) => {
 			text += data;
 			if (!text.includes("\n")) return;
-			const answer = JSON.parse(text.slice(0, text.indexOf("\n")));
+			let answer;
+			try {
+				answer = JSON.parse(text.slice(0, text.indexOf("\n")));
+			} catch {
+				child.kill();
+				return reject(new Error("The TIMP proxy did not start. Run `/timp`."));
+			}
 			if (answer.error) return reject(new Error(`${answer.error} ${answer.next}`));
 			for (const part of [child, child.stdin, child.stdout]) part.unref?.(); // Let the harness exit. Bun has no unref on pipes.
 			resolve({ child, answer });

@@ -19,7 +19,7 @@ The user types these in the chat. In Hermes and OpenClaw they also work in a ter
 | `/timp verify` | Checks every machine. Free |
 | `/timp proof` | Which machine answered last, what was checked, what it cost |
 | `/timp limit 5` | Most USD to spend in 24 hours. The default is 1 |
-| `/timp withdraw 0x...` | Shows a preview. `--confirm` sends the money |
+| `/timp withdraw 0x...` | Shows a preview. `--confirm` sends the money. In OpenClaw only in a terminal: `openclaw timp withdraw 0x...` |
 
 Start with `/timp`. Its last line is the next step.
 
@@ -38,7 +38,7 @@ The first answer can take a minute, because a deposit is made and the machine is
 
 - Private: the prompts, files and answers that go to the `timp` model. The operator of the machine cannot read them.
 - Public: payments. Amounts and times are visible on Base.
-- Not covered: what a tool sends elsewhere, such as a web search. A messaging app, such as Telegram, only if the chat goes through one. A fallback model, or a separate small model for titles and summaries, if the user configured one. TIMP must be the default model, not only the model of this chat, so that these side tasks use it too.
+- Not covered: what a tool sends elsewhere, such as a web search. A messaging app, such as Telegram, only if the chat goes through one. A fallback model, a separate model for titles, summaries or subagents, or an external memory service, if the user configured one. TIMP must be the default model, not only the model of this chat, so that these side tasks use it too.
 - If the user switches from TIMP to another model in the same chat, that model gets the earlier messages. Start a new chat instead.
 
 You see what the user types. If you are not the `timp` model, tell the user to switch before they share something private.
@@ -54,7 +54,7 @@ You see what the user types. If you are not the `timp` model, tell the user to s
 | The TIMP machine is busy | Wait a minute and ask again |
 | Do not use this TIMP answer | The text came without the signature of the machine, so nothing proves it. Ask again; that is a new payment |
 | No TIMP machine can be used now | `/timp verify` shows why. If no machine passes, update the plugin. The prompt was not sent |
-| the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |
+| the answer stops early, or the next step was too long | One answer has at most 4,000 tokens. Ask for smaller pieces |
 | images do not work | TIMP takes text only |
 
 A deposit holds at most the limit. The unused part returns by itself after about 2 hours, the next time TIMP runs.
