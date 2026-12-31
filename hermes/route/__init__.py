@@ -36,7 +36,9 @@ def endpoint():
     global _proxy
     with _lock:
         _replaced[:] = [old for old in _replaced if old.poll() is None]
-        while _proxy is None or _proxy[0].poll() is not None or _changed(_proxy[1]):   # Also if the limit changed while it started.
+        for _ in range(3):                     # Again if the limit changed while the proxy started.
+            if _proxy and _proxy[0].poll() is None and not _changed(_proxy[1]):
+                break
             if _proxy:
                 _replaced.append(_proxy[0])
                 _proxy = None
@@ -100,6 +102,37 @@ def explain(body):
 BROKEN = explain('{"error": {"message": "job 0x"}}')
 
 
+EMPTY = "TIMP sent an empty answer. If you ask again, you pay for a new one."
+TOO_LONG = "The next step was too long for one TIMP answer (4,000 tokens). Ask for smaller steps."
+
+
+def visible(text):
+    """Hermes takes an answer that is only thinking as empty, asks again, and then goes to a fallback model."""
+    return bool(re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.DOTALL).strip())
+
+
+def complete(arguments):
+    """Hermes repeats a tool call that is not whole."""
+    try:
+        json.loads(arguments or "{}")
+    except ValueError:
+        return False
+    return True
+
+
+def unusable(answer):
+    """The sentence for an answer in one piece that Hermes would buy again, or None."""
+    try:
+        choice = json.loads(answer)["choices"][0]
+        message, reason = choice["message"], choice.get("finish_reason")
+        calls = [call["function"]["arguments"] for call in message.get("tool_calls") or []]
+    except (ValueError, KeyError, TypeError, IndexError):
+        return BROKEN
+    if calls:
+        return None if reason != "length" and all(map(complete, calls)) else TOO_LONG
+    return None if reason == "length" or visible(message.get("content") or "") else EMPTY
+
+
 class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
     """An answer that Hermes does not buy twice. After a broken stream, Hermes repeats the request, or asks for the rest,
     and each request is a payment. So a broken answer that has text ends normally, with our sentence as its last line.
@@ -108,8 +141,12 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
 
     def __init__(self, stream):
         self.stream, self.rest, self.last, self.reason = stream, b"", {}, None
-        self.text = self.done = False
+        self.said, self.calls, self.done = "", {}, False
         self.held = b""                        # Everything from the first part of a tool call on.
+
+    @property
+    def text(self):
+        return visible(self.said)
 
     def pass_on(self, part):
         *events, self.rest = (self.rest + part).split(b"\n\n")
@@ -118,9 +155,9 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
     def event(self, event):
         if event == b"data: [DONE]":
             if self.reason == "stop" and not self.text and not self.held:
-                return self.end("TIMP sent an empty answer. If you ask again, you pay for a new one.")
-            if self.reason == "length" and self.held:
-                return self.end("The next step was too long for one TIMP answer (4,000 tokens). Ask for smaller steps.")
+                return self.end(EMPTY)
+            if self.held and (self.reason == "length" or not all(map(complete, self.calls.values()))):
+                return self.end(TOO_LONG)
             self.done = True
             return self.held + event + b"\n\n"
         elif event.startswith(b"data: {"):
@@ -135,8 +172,11 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
                 delta = choice.get("delta") or {}
                 if delta.get("tool_calls"):
                     tool = True
+                    for call in delta["tool_calls"]:
+                        index = call.get("index", 0)
+                        self.calls[index] = self.calls.get(index, "") + ((call.get("function") or {}).get("arguments") or "")
                 elif not self.held:
-                    self.text |= bool((delta.get("content") or "").strip())
+                    self.said += delta.get("content") or ""
                 self.reason = choice.get("finish_reason") or self.reason
             if tool:
                 self.held += event + b"\n\n"
@@ -197,6 +237,9 @@ class Local(httpx.HTTPTransport):
                 return refusal(request, explain(response.read()))
             if not streams(response):
                 response.read()                # It can break here too.
+                said = response.status_code == 200 and unusable(response.content)
+                if said:
+                    return refusal(request, said)
         except httpx.TransportError:
             return refusal(request, BROKEN)
         if streams(response):
@@ -215,6 +258,9 @@ class AsyncLocal(httpx.AsyncHTTPTransport):
                 return refusal(request, explain(await response.aread()))
             if not streams(response):
                 await response.aread()
+                said = response.status_code == 200 and unusable(response.content)
+                if said:
+                    return refusal(request, said)
         except httpx.TransportError:
             return refusal(request, BROKEN)
         if streams(response):
@@ -247,8 +293,8 @@ class Timp(ProviderProfile):
 def classify(error, *, status_code=None, error_code="", message="", body=None, **_):
     """The verdict on every failure. Without one, Hermes gives the private prompt to a fallback model of the user."""
     private = {"hook_declines_fallback": True, "hook_declines_rotation": True}
-    if error_code != "timp_refused" and status_code in (429, 502, 503, 504):
-        return {"reason": "overloaded", "retryable": True, "error_context": private}   # `final` let it pass: a repeat costs nothing.
+    if error_code != "timp_refused" and status_code in (429, 503, 504):
+        return {"reason": "overloaded", "retryable": True, "error_context": private}   # Busy. `final` let it pass: a repeat costs nothing.
     detail = (body or {}).get("error") or body or {}
     said = (detail.get("message") if isinstance(detail, dict) else None) or message
     if error_code != "timp_refused":

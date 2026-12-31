@@ -155,7 +155,7 @@ def timp(*args: str, key: Path | None = None, timeout: float = 180, codes: tuple
         done = subprocess.run(command, env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         said = (exc.stdout or b"").decode(errors="replace").strip()
-        if args[0] in ("withdraw", "reclaim"):         # It can be on its way already.
+        if args[0] in ("withdraw", "reclaim") and "--dry-run" not in args:   # It can be on its way already.
             raise Problem(f"The network did not answer in time. The money may have been sent. {said}".strip(), "Wait a minute, then look at the balance with `/timp`.")
         raise Problem("The network did not answer in time.", "Try again in a minute.")
     if done.returncode not in codes or not (done.stdout or done.returncode == 0):

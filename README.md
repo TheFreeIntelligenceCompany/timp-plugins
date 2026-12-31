@@ -52,6 +52,8 @@ If you use fallback models in Hermes, remove them. When a request fails, Hermes 
 hermes fallback clear
 ```
 
+If you gave a side task its own model or `fallback_chain`, under `auxiliary` in Hermes' `config.yaml`, remove that too.
+
 Then set up, in the same terminal. It shows its progress, and ends with your wallet address:
 
 ```sh
@@ -203,7 +205,7 @@ Then restart the agent and type `/timp setup`.
 3. The rest of the ETH stays in the wallet. To move it, import the key file into any wallet app.
 4. Choose another default model, and remove the plugin with your agent's own command, such as `hermes plugins uninstall timp` or `pi remove git:github.com/TheFreeIntelligenceCompany/timp-plugins`.
 5. You can delete the verifier: `~/.timp-demo`, `~/.local/bin/timp` and `~/.local/bin/nvattest`.
-6. `~/.timp` holds your wallet key and the records of your deposits, for all your agents. Without it, money that has not come back is lost. Delete it only when no other agent uses TIMP, `/timp` shows no deposit and a balance of 0.00 USDC, and the ETH is moved.
+6. Keep `~/.timp`, or move it to a backup. It holds your wallet key and the records of your deposits, for all your agents. Without it, money that has not come back is lost.
 
 ## Problems
 
