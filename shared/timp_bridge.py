@@ -118,7 +118,7 @@ def verifier_missing() -> str:
     if not shutil.which("nvattest", path=clean_env()["PATH"]):
         return "NVIDIA's verifier (nvattest) is not installed"
     python = timp.with_name("python")
-    if python.is_file() and subprocess.run([str(python), "-I", "-c", "import dcap_qvl"], capture_output=True).returncode:
+    if python.is_file() and subprocess.run([str(python), "-I", "-c", "import dcap_qvl"], capture_output=True, timeout=60).returncode:
         return "Intel's quote verifier (dcap-qvl) is not installed"
     return ""
 
@@ -153,7 +153,10 @@ def timp(*args: str, key: Path | None = None, timeout: float = 180, codes: tuple
     command = [str(timp_bin()), *args] + (["--private-key-file", str(key)] if key else [])
     try:
         done = subprocess.run(command, env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        said = (exc.stdout or b"").decode(errors="replace").strip()
+        if args[0] in ("withdraw", "reclaim"):         # It can be on its way already.
+            raise Problem(f"The network did not answer in time. The money may have been sent. {said}".strip(), "Wait a minute, then look at the balance with `/timp`.")
         raise Problem("The network did not answer in time.", "Try again in a minute.")
     if done.returncode not in codes or not (done.stdout or done.returncode == 0):
         lines = (done.stderr.strip() or done.stdout.strip() or f"exit {done.returncode}").splitlines()
@@ -226,7 +229,7 @@ def outdated() -> bool:
     """A verifier that somebody else installed stays, if it can do the work."""
     ours = STATE / "installed"
     return ours.read_text() != TIMP_COMMIT if ours.exists() else bool(
-        subprocess.run([str(timp_bin()), "key", "address", "--help"], capture_output=True).returncode)
+        subprocess.run([str(timp_bin()), "key", "address", "--help"], capture_output=True, timeout=60).returncode)
 
 
 def set_up() -> None:
@@ -562,7 +565,10 @@ def main(argv: list[str]) -> int:
         # The agents start `proxy` themselves, with --owner. Its output holds the token of the proxy.
         if args.command not in commands or (args.command == "proxy" and not args.owner):
             raise Problem(f"There is no /timp {args.command}.", "Run /timp for the status, or /timp help for all commands.")
-        commands[args.command](args)
+        try:
+            commands[args.command](args)
+        except subprocess.TimeoutExpired:
+            raise Problem("The TIMP verifier does not answer.", "Try again. If that does not help, run `/timp setup`.")
         return 0
     except Problem as exc:
         if argv[:1] == ["proxy"]:

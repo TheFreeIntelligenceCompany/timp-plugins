@@ -72,6 +72,8 @@ pi --provider timp --model Jaython/Qwen4-35B-A3B-FP8-Uncensored
 
 ### OMP
 
+You need OMP 19.9 or later. An older one can pay twice for one answer, so the plugin does not run there.
+
 ```sh
 omp plugin install github:TheFreeIntelligenceCompany/timp-plugins
 ```
@@ -89,6 +91,12 @@ When a request fails, OMP tries other providers for these roles. Turn that off, 
 ```sh
 omp config set retry.fallbackChains \
 '{"default":[],"smol":[],"tiny":[],"commit":[]}'
+```
+
+When a chat gets long, OMP summarizes it, and can use another provider for that. This keeps summaries and other side tasks with the provider of the chat:
+
+```sh
+omp config set models.offline true
 ```
 
 Then start `omp`, type `/timp setup`, send the money to the address that it shows, and ask something.
@@ -163,7 +171,7 @@ This computer also needs `pnpm`, which dsh uses to install plugins. The plugin a
 
 - **Private:** prompts, files and answers that go to the `timp` model. They go straight from your computer to the checked machine. The makers of your agent and of this plugin do not see them.
 - **Public:** payments. Amounts and times are on Base.
-- **Not covered:** what a tool sends elsewhere, such as a web search; the messaging app that carries a chat; another model that you choose for fallback, titles or summaries. If you switch models in the middle of a chat, the new model gets the earlier messages.
+- **Not covered:** what a tool sends elsewhere, such as a web search; the messaging app that carries a chat; another model that you choose for fallback, titles, summaries or subagents; an external memory service that you connect to your agent. If you switch models in the middle of a chat, the new model gets the earlier messages.
 
 If a check fails, the prompt is not sent. The plugin never falls back to another model.
 
@@ -194,7 +202,8 @@ Then restart the agent and type `/timp setup`.
 2. Type `/timp withdraw 0x...` and check the preview. Add `--confirm` to send. It sends all USDC, and takes back ended deposits first.
 3. The rest of the ETH stays in the wallet. To move it, import the key file into any wallet app.
 4. Choose another default model, and remove the plugin with your agent's own command, such as `hermes plugins uninstall timp` or `pi remove git:github.com/TheFreeIntelligenceCompany/timp-plugins`.
-5. When you have moved the ETH or kept a copy of the key, you can delete `~/.timp`, `~/.timp-demo` (the verifier), `~/.local/bin/timp` and `~/.local/bin/nvattest`.
+5. You can delete the verifier: `~/.timp-demo`, `~/.local/bin/timp` and `~/.local/bin/nvattest`.
+6. `~/.timp` holds your wallet key and the records of your deposits, for all your agents. Without it, money that has not come back is lost. Delete it only when no other agent uses TIMP, `/timp` shows no deposit and a balance of 0.00 USDC, and the ETH is moved.
 
 ## Problems
 
@@ -210,7 +219,7 @@ Type `/timp`. Its last line is the next step.
 | the machine is busy | Wait a minute and ask again |
 | the answer was cut off | Ask again. The agent does not repeat it by itself, because each request is a payment |
 | Do not use this answer | Ask again. The text came from the machine without its signature, so nothing proves it |
-| the answer stops early | One answer has at most 4,000 tokens. Ask for smaller pieces |
+| the answer stops early, or the next step was too long | One answer has at most 4,000 tokens. Ask for smaller pieces |
 
 The model reads text only, not images.
 

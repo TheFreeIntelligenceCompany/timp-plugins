@@ -36,10 +36,10 @@ def endpoint():
     global _proxy
     with _lock:
         _replaced[:] = [old for old in _replaced if old.poll() is None]
-        if _proxy and _proxy[0].poll() is None and _changed(_proxy[1]):
-            _replaced.append(_proxy[0])
-            _proxy = None
-        if _proxy is None or _proxy[0].poll() is not None:
+        while _proxy is None or _proxy[0].poll() is not None or _changed(_proxy[1]):   # Also if the limit changed while it started.
+            if _proxy:
+                _replaced.append(_proxy[0])
+                _proxy = None
             process = subprocess.Popen([sys.executable, str(BRIDGE), "proxy", "--owner", str(os.getpid())],
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             answer = json.loads(process.stdout.readline() or '{"error": "The TIMP proxy did not start.", "next": "Run /timp."}')
@@ -119,10 +119,15 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
         if event == b"data: [DONE]":
             if self.reason == "stop" and not self.text and not self.held:
                 return self.end("TIMP sent an empty answer. If you ask again, you pay for a new one.")
+            if self.reason == "length" and self.held:
+                return self.end("The next step was too long for one TIMP answer (4,000 tokens). Ask for smaller steps.")
             self.done = True
             return self.held + event + b"\n\n"
         elif event.startswith(b"data: {"):
-            data = json.loads(event[6:])
+            try:
+                data = json.loads(event[6:])
+            except ValueError:
+                return self.end()
             if data.get("error"):
                 return self.end(explain(event[6:].decode()))
             self.last, tool = data, bool(self.held)
@@ -131,7 +136,7 @@ class Once(httpx.SyncByteStream, httpx.AsyncByteStream):
                 if delta.get("tool_calls"):
                     tool = True
                 elif not self.held:
-                    self.text |= bool(delta.get("content"))
+                    self.text |= bool((delta.get("content") or "").strip())
                 self.reason = choice.get("finish_reason") or self.reason
             if tool:
                 self.held += event + b"\n\n"
@@ -239,16 +244,19 @@ class Timp(ProviderProfile):
         return 131_072
 
 
-def classify(error, *, error_code="", message="", body=None, **_):
-    """Setup or money is missing. A retry cannot help, and Hermes shows our sentence as it is."""
-    if error_code != "timp_refused":
-        return None
+def classify(error, *, status_code=None, error_code="", message="", body=None, **_):
+    """The verdict on every failure. Without one, Hermes gives the private prompt to a fallback model of the user."""
+    private = {"hook_declines_fallback": True, "hook_declines_rotation": True}
+    if error_code != "timp_refused" and status_code in (429, 502, 503, 504):
+        return {"reason": "overloaded", "retryable": True, "error_context": private}   # `final` let it pass: a repeat costs nothing.
     detail = (body or {}).get("error") or body or {}
-    # As a usage limit, Hermes shows our sentence alone. For other reasons it adds "Fix: pick another model".
-    # The hook_ flags keep it from sending the prompt to a fallback model, or again with another key.
+    said = (detail.get("message") if isinstance(detail, dict) else None) or message
+    if error_code != "timp_refused":
+        said = f"TIMP could not answer: {said}."
+    # Setup or money is missing, or the request itself is wrong. As a usage limit, Hermes shows our sentence alone.
+    # For other reasons it adds "Fix: pick another model".
     return {"reason": "billing", "retryable": False, "error_context": {
-        "usage_window": True, "hook_declines_fallback": True, "hook_declines_rotation": True,
-        "display_message": f"{detail.get('message') or message} Another model would not be private."}}
+        **private, "usage_window": True, "display_message": f"{said} Another model would not be private."}}
 
 
 plugin.model_provider(lambda services: Timp(

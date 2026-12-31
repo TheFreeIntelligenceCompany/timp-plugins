@@ -4,6 +4,9 @@ import { Text } from "@earendil-works/pi-tui";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import { CONTEXT, COST, DESCRIPTION, MAX_TOKENS, MODEL, NOWHERE, command, complete, endpoint, relay } from "../shared/timp.mjs";
 
+// Each request is a payment, so a retry setting of the user must not repeat one.
+const ONCE = { maxRetries: 0 };
+
 export default function (pi: ExtensionAPI) {
 	const api = openAICompletionsApi();
 	const model = {
@@ -27,8 +30,8 @@ export default function (pi: ExtensionAPI) {
 			},
 		},
 		getModels: () => [model],
-		stream: (m, context, options) => explained(api.stream(m, context, options)),
-		streamSimple: (m, context, options) => explained(api.streamSimple(m, context, options)),
+		stream: (m, context, options) => explained(api.stream(m, context, { ...options, ...ONCE })),
+		streamSimple: (m, context, options) => explained(api.streamSimple(m, context, { ...options, ...ONCE })),
 	});
 
 	// Pi does not show the command that you typed, so the first line does.
